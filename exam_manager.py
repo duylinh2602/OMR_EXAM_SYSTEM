@@ -311,9 +311,12 @@ class ExamManager:
                     parts = h_name.split("_")
                     q_num = int(parts[1][1:])
                     sub_k = parts[2].lower()
+                    ans_p2 = ans_str.replace("Ð", "Đ")
+                    if ans_p2 == "D":
+                        ans_p2 = "Đ"
                     if q_num not in p2_dict:
                         p2_dict[q_num] = {}
-                    p2_dict[q_num][sub_k] = ans_str
+                    p2_dict[q_num][sub_k] = ans_p2
 
                 elif h_name.startswith("P3_C"):
                     q_num = int(h_name.split("_C")[1])
@@ -481,3 +484,121 @@ class ExamManager:
                     pass
 
         return {"part1": p1, "part2": p2, "part3": p3}
+
+    @classmethod
+    def generate_roster_template(cls) -> bytes:
+        """Tạo file Excel mẫu danh sách thí sinh (STT | Số Báo Danh | Họ và Tên | Lớp)."""
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "DANH_SACH_THI_SINH"
+
+        thin = Border(
+            left=Side(style='thin', color='D3D3D3'),
+            right=Side(style='thin', color='D3D3D3'),
+            top=Side(style='thin', color='D3D3D3'),
+            bottom=Side(style='thin', color='D3D3D3')
+        )
+        fill_navy = PatternFill("solid", fgColor="1B365D")
+        font_h = Font(name="Times New Roman", size=11, bold=True, color="FFFFFF")
+
+        headers = ["STT", "Số Báo Danh", "Họ và Tên", "Lớp"]
+        for c_idx, h_text in enumerate(headers, start=1):
+            cell = ws.cell(row=1, column=c_idx, value=h_text)
+            cell.font = font_h
+            cell.fill = fill_navy
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.border = thin
+
+        sample_rows = [
+            (1, "00012345", "Nguyễn Văn An", "12A1"),
+            (2, "00012346", "Trần Thị Bình", "12A1"),
+        ]
+        for r_idx, row_vals in enumerate(sample_rows, start=2):
+            for c_idx, val in enumerate(row_vals, start=1):
+                cell = ws.cell(row=r_idx, column=c_idx, value=val)
+                cell.font = Font(name="Times New Roman", size=11)
+                cell.alignment = Alignment(horizontal="center" if c_idx in (1, 2, 4) else "left", vertical="center")
+                cell.border = thin
+                if c_idx == 2:
+                    cell.number_format = "@"
+
+        ws.column_dimensions["A"].width = 8
+        ws.column_dimensions["B"].width = 18
+        ws.column_dimensions["C"].width = 28
+        ws.column_dimensions["D"].width = 12
+
+        mem = io.BytesIO()
+        wb.save(mem)
+        mem.seek(0)
+        return mem.getvalue()
+
+    @classmethod
+    def parse_roster_excel(cls, excel_path: Path) -> Dict[str, Dict[str, str]]:
+        """Đọc danh sách thí sinh từ file Excel (tự nhận diện cột SBD, Họ tên, Lớp)."""
+        import unicodedata
+
+        def norm_h(text: Any) -> str:
+            s = str(text or "").strip().lower().replace("đ", "d")
+            s = unicodedata.normalize("NFKD", s).encode("ASCII", "ignore").decode("ASCII")
+            return " ".join(s.split())
+
+        wb = openpyxl.load_workbook(excel_path, data_only=True)
+        ws = wb.active
+
+        header_row = None
+        col_sbd, col_name, col_class = None, None, None
+
+        for r in range(1, min(15, ws.max_row + 1)):
+            row_vals = [norm_h(ws.cell(row=r, column=c).value) for c in range(1, min(15, ws.max_column + 1))]
+            found_sbd = None
+            found_name = None
+            found_class = None
+            for idx, hv in enumerate(row_vals, start=1):
+                if not hv:
+                    continue
+                if any(k in hv for k in ("sbd", "so bao danh", "ma thi sinh", "ma hs")):
+                    found_sbd = idx
+                elif any(k in hv for k in ("ho va ten", "ho ten", "ten hoc sinh", "ten thi sinh", "full name", "name")):
+                    found_name = idx
+                elif "lop" in hv or "class" in hv:
+                    found_class = idx
+            if found_sbd is not None and found_name is not None:
+                header_row = r
+                col_sbd, col_name, col_class = found_sbd, found_name, found_class
+                break
+
+        if header_row is None:
+            header_row = 1
+            if ws.max_column >= 3:
+                col_sbd, col_name, col_class = 2, 3, (4 if ws.max_column >= 4 else None)
+            else:
+                col_sbd, col_name, col_class = 1, 2, None
+
+        roster: Dict[str, Dict[str, str]] = {}
+        for r in range(header_row + 1, ws.max_row + 1):
+            raw_sbd = ws.cell(row=r, column=col_sbd).value if col_sbd else None
+            raw_name = ws.cell(row=r, column=col_name).value if col_name else None
+            if raw_sbd is None or raw_name is None:
+                continue
+
+            if isinstance(raw_sbd, float) and raw_sbd.is_integer():
+                sbd_str = str(int(raw_sbd))
+            else:
+                sbd_str = str(raw_sbd).strip()
+
+            name_str = str(raw_name).strip()
+            if not sbd_str or not name_str:
+                continue
+
+            class_str = ""
+            if col_class:
+                raw_cls = ws.cell(row=r, column=col_class).value
+                class_str = str(raw_cls).strip() if raw_cls is not None else ""
+
+            roster[sbd_str] = {
+                "sbd": sbd_str,
+                "name": name_str,
+                "class_name": class_str
+            }
+
+        return roster

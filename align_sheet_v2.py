@@ -270,6 +270,10 @@ def auto_orient_sheet_robust(image_bgr: np.ndarray) -> Tuple[np.ndarray, Optiona
 
         if corners is not None:
             score = _eval_orientation_asymmetry(cur_gray, corners)
+            if score >= 7.0:
+                if angle != 0:
+                    print(f"[OK] Phát hiện ảnh xoay {angle}° (Điểm mốc M1-M3: {score:.1f}) -> Đã xoay về đúng chiều đứng (0°).")
+                return rotated, corners
             valid_candidates.append((score, angle, rotated, corners))
 
     if valid_candidates:
@@ -456,7 +460,8 @@ def verify_and_refine_10_markers(canvas_bgr: np.ndarray) -> Tuple[bool, np.ndarr
                 p50 = 0.0
 
             contrast = p75 - core_mean
-            if core_mean < 155.0 and p75 >= 145.0 and p50 >= 115.0 and contrast >= 18.0 and core_mean < 0.88 * p75:
+            core_ok = (core_mean < 155.0) or (core_mean < 195.0 and contrast >= 22.0)
+            if core_ok and p75 >= 145.0 and p50 >= 115.0 and contrast >= 18.0 and core_mean < 0.88 * p75:
                 valid_count += 1
                 if idx in (0, 4):
                     corner_valid += 1
@@ -493,10 +498,14 @@ def verify_and_refine_10_markers(canvas_bgr: np.ndarray) -> Tuple[bool, np.ndarr
             break
 
     # Gom tất cả các mốc hợp lệ thành src_pts và dst_pts để tính 1 ma trận Homography duy nhất
+    # Yêu cầu có neo ở cả 4 góc phần tư để tránh ngoại suy ngược khi một góc trên/dưới mất mốc
+    has_left_top = is_marker_valid_L[0] or is_marker_valid_L[1]
+    has_left_bot = is_marker_valid_L[3] or is_marker_valid_L[4]
+    has_right_top = is_marker_valid_R[0] or is_marker_valid_R[1]
+    has_right_bot = is_marker_valid_R[3] or is_marker_valid_R[4]
+
     src_pts = []
     dst_pts = []
-    has_top = False
-    has_bot = False
     for side_flags, side_refs, side_tpl in [
         (is_marker_valid_L, ref_left, TPL_LEFT_5),
         (is_marker_valid_R, ref_right, TPL_RIGHT_5),
@@ -505,20 +514,23 @@ def verify_and_refine_10_markers(canvas_bgr: np.ndarray) -> Tuple[bool, np.ndarr
             if side_flags[idx]:
                 src_pts.append(side_refs[idx])
                 dst_pts.append((float(side_tpl[idx][0]), float(side_tpl[idx][1])))
-                if idx in (0, 1):
-                    has_top = True
-                if idx in (3, 4):
-                    has_bot = True
 
-    if len(src_pts) >= 6 and has_top and has_bot:
+    if len(src_pts) >= 6 and has_left_top and has_left_bot and has_right_top and has_right_bot:
         src_arr = np.array(src_pts, dtype=np.float32)
         dst_arr = np.array(dst_pts, dtype=np.float32)
         H_global, _ = cv2.findHomography(src_arr, dst_arr, method=0)
         if H_global is not None:
-            refined_canvas = cv2.warpPerspective(
-                canvas_bgr, H_global, (CANONICAL_WIDTH, CANONICAL_HEIGHT), flags=cv2.INTER_LINEAR
-            )
-            return True, refined_canvas
+            tpl_corners = np.array([
+                TPL_LEFT_5[0], TPL_RIGHT_5[0],
+                TPL_RIGHT_5[4], TPL_LEFT_5[4]
+            ], dtype=np.float32)
+            mapped_corners = cv2.perspectiveTransform(tpl_corners.reshape(1, -1, 2), H_global)[0]
+            max_corner_shift = float(np.max(np.linalg.norm(mapped_corners - tpl_corners, axis=1)))
+            if max_corner_shift <= 28.0:
+                refined_canvas = cv2.warpPerspective(
+                    canvas_bgr, H_global, (CANONICAL_WIDTH, CANONICAL_HEIGHT), flags=cv2.INTER_LINEAR
+                )
+                return True, refined_canvas
 
     return True, canvas_bgr
 

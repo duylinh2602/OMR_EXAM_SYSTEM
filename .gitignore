@@ -188,3 +188,8 @@ output/graded_sheets/*.webp
 output/web_uploads/
 output/*.pdf
 output/*.xlsx
+output/omr_system.db*
+cloudflared.exe
+project_context.txt
+project_full.md
+project_part2.txt

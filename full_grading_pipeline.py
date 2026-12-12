@@ -9,6 +9,7 @@ Chuẩn hóa Giai đoạn 1:
 - Chuẩn hóa dữ liệu Phần III: Hỗ trợ linh hoạt cả Object OMR lẫn giá trị số Float từ giao diện sửa tay.
 - Tương thích 100% với VisualStamper và cơ chế giải quyết đường dẫn Runtime.
 """
+import base64
 import json
 import math
 import os
@@ -49,10 +50,19 @@ def normalize_answer_keys(raw_keys: Dict[str, Any]) -> Dict[str, Dict[str, Any]]
         data = data or {}
 
         p1 = {int(q): str(ans).strip().upper() for q, ans in data.get("part1", {}).items() if str(ans).strip()}
-        p2 = {
-            int(q): {str(sk).strip().lower(): str(sv).strip().upper() for sk, sv in sdict.items() if str(sv).strip()}
-            for q, sdict in data.get("part2", {}).items() if sdict
-        }
+        p2 = {}
+        for q, sdict in data.get("part2", {}).items():
+            if not sdict:
+                continue
+            cleaned_sub = {}
+            for sk, sv in sdict.items():
+                val_s = str(sv).strip().upper().replace("Ð", "Đ")
+                if val_s == "D":
+                    val_s = "Đ"
+                if val_s:
+                    cleaned_sub[str(sk).strip().lower()] = val_s
+            if cleaned_sub:
+                p2[int(q)] = cleaned_sub
         p3 = {}
         for q, val in data.get("part3", {}).items():
             if val is not None and str(val).strip() != "":
@@ -192,52 +202,65 @@ class Part3ShadowfixReader:
             else:
                 comma_opt = None
 
-            col_filled = [len(digits) > 0 for digits in col_digits]
+            col_occupied = [
+                (len(col_digits[c_i]) > 0)
+                or (c_i == 0 and has_minus)
+                or (comma_opt is not None and c_i == comma_opt)
+                for c_i in range(4)
+            ]
+            col_has_digits = any(len(hits) > 0 for hits in col_digits)
 
             for c_i, hits in enumerate(col_digits):
                 if len(hits) > 1:
                     q_errors.append(f"Cột {c_i + 1} tô đúp ({', '.join(hits)})")
 
-            if any(col_filled):
-                first_idx = col_filled.index(True)
+            if any(col_occupied):
+                first_occ = col_occupied.index(True)
                 seen_empty = False
-                for c_i in range(first_idx, 4):
-                    if not col_filled[c_i]:
+                for c_i in range(first_occ, 4):
+                    if not col_occupied[c_i]:
                         seen_empty = True
                     elif seen_empty:
                         q_errors.append(f"Cột {c_i + 1} bị bỏ cách quãng")
                         break
 
+                if not col_has_digits:
+                    q_errors.append("Chỉ tô dấu, không tô chữ số")
+
             raw_tokens = []
-            if has_minus:
-                raw_tokens.append("-")
-            for c_i, hits in enumerate(col_digits):
-                if not hits:
-                    raw_tokens.append("_")
-                elif len(hits) == 1:
-                    raw_tokens.append(hits[0])
-                else:
-                    raw_tokens.append(f"[{''.join(hits)}]")
-                if comma_opt == (c_i + 1):
+            num_tokens = []
+            for c_i in range(4):
+                if c_i == 0 and has_minus:
+                    raw_tokens.append("-")
+                    num_tokens.append("-")
+                if comma_opt == c_i:
                     raw_tokens.append(",")
+                    num_tokens.append(".")
+
+                hits = col_digits[c_i]
+                if len(hits) == 1:
+                    raw_tokens.append(hits[0])
+                    num_tokens.append(hits[0])
+                elif len(hits) > 1:
+                    raw_tokens.append(f"[{''.join(hits)}]")
+                elif not ((c_i == 0 and has_minus) or (comma_opt == c_i)):
+                    raw_tokens.append("_")
 
             raw_str = "".join(raw_tokens)
             norm_val = None
-            is_valid = (len(q_errors) == 0 and any(col_filled))
+            is_valid = (len(q_errors) == 0 and col_has_digits)
 
             if is_valid:
-                num_str = ("-" if has_minus else "")
-                for c_i in range(4):
-                    if not col_digits[c_i]:
-                        break
-                    num_str += col_digits[c_i][0]
-                    if comma_opt == (c_i + 1):
-                        num_str += "."
-                try:
-                    norm_val = float(num_str)
-                except ValueError:
+                num_str = "".join(num_tokens)
+                if num_str.startswith(".") or num_str.startswith("-.") or num_str.endswith("."):
+                    q_errors.append("Vị trí dấu phẩy không hợp lệ")
                     is_valid = False
-                    norm_val = None
+                else:
+                    try:
+                        norm_val = float(num_str)
+                    except ValueError:
+                        is_valid = False
+                        norm_val = None
 
             if q_errors:
                 anomalies.append({
@@ -249,7 +272,10 @@ class Part3ShadowfixReader:
                 "raw_string": raw_str,
                 "normalized_value": norm_val,
                 "is_valid": is_valid,
-                "anomalies": q_errors
+                "anomalies": q_errors,
+                "digits": col_digits,
+                "has_minus": has_minus,
+                "comma_hits": comma_hits,
             }
 
         return results, anomalies
@@ -336,6 +362,25 @@ class FullGradingPipeline:
             self.is_configured = False
 
     @staticmethod
+    def _crop_b64(image_bgr: Optional[np.ndarray], cx: float, cy: float, half_size: int = 48) -> str:
+        """Cắt ảnh nhỏ quanh tọa độ ô (cx, cy) và mã hóa base64 JPEG để đối soát trên UI."""
+        if image_bgr is None or image_bgr.size == 0:
+            return ""
+        h, w = image_bgr.shape[:2]
+        ix, iy = int(round(cx)), int(round(cy))
+        x0 = max(0, ix - half_size)
+        y0 = max(0, iy - half_size)
+        x1 = min(w, ix + half_size)
+        y1 = min(h, iy + half_size)
+        if x1 <= x0 or y1 <= y0:
+            return ""
+        roi = image_bgr[y0:y1, x0:x1]
+        ok, buf = cv2.imencode(".jpg", roi, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        if not ok:
+            return ""
+        return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+
+    @staticmethod
     def _eval_bubble_ink(
         ink_map: np.ndarray,
         cx: float,
@@ -412,7 +457,7 @@ class FullGradingPipeline:
         adjusted = np.maximum(0.0, sample_grid - penalties)
         return float(np.max(adjusted))
 
-    def _read_header_ink(self, ink_map: np.ndarray) -> Tuple[str, str, str, List[Dict[str, str]]]:
+    def _read_header_ink(self, ink_map: np.ndarray, image_bgr: Optional[np.ndarray] = None) -> Tuple[str, str, str, List[Dict[str, str]]]:
         """Đọc Số báo danh và Mã đề với Bubble Center Snapping và thích ứng phân vị động."""
         anomalies = []
 
@@ -439,10 +484,16 @@ class FullGradingPipeline:
 
                 if sec_net >= 13.5 and (top_net - sec_net) < 7.0:
                     res.append(f"[{top_d}{sec_d}]")
-                    anomalies.append({
+                    p1_xy = col["digits"][str(top_d)]
+                    p2_xy = col["digits"][str(sec_d)]
+                    crop = self._crop_b64(image_bgr, (p1_xy[0] + p2_xy[0]) / 2.0, (p1_xy[1] + p2_xy[1]) / 2.0, 56)
+                    anom = {
                         "type": f"{grid_name}_DOUBLE_FILL",
                         "msg": f"{grid_name} Cột {col_idx} tô đúp ({top_d} và {sec_d})"
-                    })
+                    }
+                    if crop:
+                        anom["crop_b64"] = crop
+                    anomalies.append(anom)
                 elif top_net >= 9.5 and top_raw >= 12.5:
                     res.append(str(top_d))
                 else:
@@ -489,7 +540,7 @@ class FullGradingPipeline:
         ink_map = bg.astype(np.float32) - gray.astype(np.float32)
 
         # 2. ĐỌC HEADER
-        sbd, raw_made, detected_made, h_anom = self._read_header_ink(ink_map)
+        sbd, raw_made, detected_made, h_anom = self._read_header_ink(ink_map, image_bgr=image_bgr)
         
         # Nếu giáo viên cưỡng chế mã đề (sửa tay), sử dụng forced_exam_code
         if forced_exam_code and str(forced_exam_code).strip():
@@ -540,11 +591,31 @@ class FullGradingPipeline:
 
             if sec_val >= 14.5 and (top_val - sec_val) < 7.0:
                 p1_res[q_num] = "MULTIPLE"
-                p1_anom.append({"type": "P1_DOUBLE_FILL", "msg": f"Phần I Câu {q_num} tô đúp ({top_opt} và {sec_opt})"})
-            elif top_val >= 11.5 or (top_rel >= 8.5 and (top_val - sec_val) >= 5.5):
+                p_top = q["choices"][top_opt]
+                p_sec = q["choices"][sec_opt]
+                crop = self._crop_b64(image_bgr, (p_top[0] + p_sec[0]) / 2.0, (p_top[1] + p_sec[1]) / 2.0, 56)
+                anom = {"type": "P1_DOUBLE_FILL", "msg": f"Phần I Câu {q_num} tô đúp ({top_opt} và {sec_opt})"}
+                if crop:
+                    anom["crop_b64"] = crop
+                p1_anom.append(anom)
+            elif (top_val >= 11.5 and (top_val - sec_val) >= 4.5 and top_rel >= 5.0) or (top_rel >= 8.5 and (top_val - sec_val) >= 5.5):
                 p1_res[q_num] = top_opt
+                if top_val < 15.0 or (top_val - sec_val) < 7.5:
+                    p_top = q["choices"][top_opt]
+                    crop = self._crop_b64(image_bgr, p_top[0], p_top[1], 48)
+                    anom = {"type": "P1_UNCERTAIN", "msg": f"Phần I Câu {q_num} tô mờ/nghi ngờ (đọc: {top_opt})"}
+                    if crop:
+                        anom["crop_b64"] = crop
+                    p1_anom.append(anom)
             else:
                 p1_res[q_num] = ""
+                if 7.5 <= top_val < 11.5:
+                    p_top = q["choices"][top_opt]
+                    crop = self._crop_b64(image_bgr, p_top[0], p_top[1], 48)
+                    anom = {"type": "P1_UNCERTAIN", "msg": f"Phần I Câu {q_num} tô mờ/nghi ngờ (đọc: Trống)"}
+                    if crop:
+                        anom["crop_b64"] = crop
+                    p1_anom.append(anom)
 
         # 5. QUÉT PHẦN II (ĐÚNG / SAI BẬC THANG)
         p2_res = {}
@@ -560,14 +631,31 @@ class FullGradingPipeline:
                 fx, fy = q["rows"][rk]["false"]
                 st = self._eval_bubble_ink_refined(ink_map, tx, ty, r_core=8, search_r=8)
                 sf = self._eval_bubble_ink_refined(ink_map, fx, fy, r_core=8, search_r=8)
+                mid_x, mid_y = (tx + fx) / 2.0, (ty + fy) / 2.0
 
                 if st >= 16.5 and sf >= 16.5 and abs(st - sf) < 7.5:
                     row_dict[rk] = "ĐS"
-                    p2_anom.append({"type": "P2_DOUBLE_FILL", "msg": f"Phần II Câu {q_num}{rk} tô cả Đúng và Sai"})
+                    crop = self._crop_b64(image_bgr, mid_x, mid_y, 52)
+                    anom = {"type": "P2_DOUBLE_FILL", "msg": f"Phần II Câu {q_num}{rk} tô cả Đúng và Sai"}
+                    if crop:
+                        anom["crop_b64"] = crop
+                    p2_anom.append(anom)
                 elif max(st, sf) >= 9.0 and abs(st - sf) >= 5.5:
                     row_dict[rk] = "Đ" if st > sf else "S"
+                    if max(st, sf) < 13.0 or abs(st - sf) < 7.5:
+                        crop = self._crop_b64(image_bgr, mid_x, mid_y, 52)
+                        anom = {"type": "P2_UNCERTAIN", "msg": f"Phần II Câu {q_num}{rk} tô mờ/nghi ngờ (đọc: {row_dict[rk]})"}
+                        if crop:
+                            anom["crop_b64"] = crop
+                        p2_anom.append(anom)
                 else:
                     row_dict[rk] = ""
+                    if 6.5 <= max(st, sf) < 9.0:
+                        crop = self._crop_b64(image_bgr, mid_x, mid_y, 52)
+                        anom = {"type": "P2_UNCERTAIN", "msg": f"Phần II Câu {q_num}{rk} tô mờ/nghi ngờ (đọc: Trống)"}
+                        if crop:
+                            anom["crop_b64"] = crop
+                        p2_anom.append(anom)
             p2_res[q_num] = row_dict
 
         # 6. QUÉT PHẦN III (TRẢ LỜI NGẮN)
@@ -580,6 +668,7 @@ class FullGradingPipeline:
         has_critical_error = any(
             a["type"] in {"INVALID_EXAM_CODE", "UNKNOWN_CODE", "NO_ANSWER_KEY", "MISSING_SBD"}
             or a["type"].endswith("DOUBLE_FILL")
+            or a["type"].endswith("_UNCERTAIN")
             or "VIOLATION" in a["type"]
             for a in all_anom
         )
@@ -616,7 +705,8 @@ class FullGradingPipeline:
             self.p3_coords,
             key_dict,
             sbd_columns=self.sbd_columns,
-            made_columns=self.made_columns
+            made_columns=self.made_columns,
+            config=self.config
         )
         sub_res["graded_image_bgr"] = graded_bgr
 
@@ -650,30 +740,50 @@ class FullGradingPipeline:
         p3_clean = {int(k): v for k, v in p3.items() if v is not None}
 
         # Chấm Phần I (chỉ khớp các phương án hợp lệ; "MULTIPLE" tự động nhận 0đ)
-        s_p1 = sum(pts_p1 for q, ans in key.get("part1", {}).items() if p1_clean.get(q) == ans and ans in ["A", "B", "C", "D"])
+        s_p1 = 0.0
+        for q, ans in key.get("part1", {}).items():
+            q_int = int(q)
+            exp_ans = str(ans).strip().upper()
+            if exp_ans in {"A", "B", "C", "D"} and p1_clean.get(q_int) == exp_ans:
+                s_p1 += pts_p1
 
         # Chấm Phần II (chỉ khớp phương án Đ hoặc S duy nhất)
         s_p2 = 0.0
         for q, sub_map in key.get("part2", {}).items():
-            correct_sub = sum(
-                1 for sk, tf in sub_map.items()
-                if p2_clean.get(q, {}).get(sk) == tf and p2_clean.get(q, {}).get(sk) in ["Đ", "S"]
-            )
+            q_int = int(q)
+            stu_sub = p2_clean.get(q_int, {})
+            correct_sub = 0
+            for sk, tf in (sub_map or {}).items():
+                sk_clean = str(sk).strip().lower()
+                exp_tf = str(tf).strip().upper().replace("Ð", "Đ")
+                if exp_tf == "D":
+                    exp_tf = "Đ"
+                stu_tf = str(stu_sub.get(sk_clean, "")).strip().upper().replace("Ð", "Đ")
+                if stu_tf == "D":
+                    stu_tf = "Đ"
+                if stu_tf in {"Đ", "S"} and stu_tf == exp_tf:
+                    correct_sub += 1
             s_p2 += p2_rule.get(correct_sub, 0.0)
 
-        # SỬA LỖI 8: Chấm Phần III hỗ trợ cả Dict OMR lẫn số thực Float sửa tay
+        # Chấm Phần III hỗ trợ Dict OMR, số thực Float lẫn chuỗi số sửa tay (VD: "-2,5")
         s_p3 = 0.0
         for q, exp_v in key.get("part3", {}).items():
-            val_item = p3_clean.get(q)
+            q_int = int(q)
+            val_item = p3_clean.get(q_int)
             if val_item is None:
                 continue
 
             stu_val = None
             if isinstance(val_item, dict):
                 if val_item.get("is_valid") and val_item.get("normalized_value") is not None:
-                    stu_val = val_item["normalized_value"]
+                    stu_val = float(val_item["normalized_value"])
             elif isinstance(val_item, (int, float)):
                 stu_val = float(val_item)
+            elif isinstance(val_item, str) and val_item.strip():
+                try:
+                    stu_val = float(val_item.strip().replace(",", "."))
+                except ValueError:
+                    stu_val = None
 
             if stu_val is not None and abs(stu_val - float(exp_v)) <= 1e-4:
                 s_p3 += pts_p3

@@ -111,6 +111,9 @@
     </div>
 
     <div class="flex items-center gap-1.5">
+      <button id="offlineQueueBadge" onclick="syncOfflineQueue()" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-600 animate-pulse">
+        ⏳ 0 chờ gửi
+      </button>
       <span id="badgeSubCount" class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-800">
         0 bài
       </span>
@@ -195,17 +198,21 @@
           </button>
         </div>
 
-        <!-- HÀNG NÚT PHỤ: ĐỔI CAMERA + CHỤP BẰNG APP GỐC -->
-        <div class="w-full flex justify-between items-center max-w-sm px-2 text-slate-400">
-          <button onclick="switchCamera()" class="p-2 bg-slate-900/80 rounded-full border border-slate-700 active:scale-95 transition text-xs flex items-center gap-1">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+        <!-- HÀNG NÚT PHỤ: ĐỔI CAMERA + CHẾ ĐỘ TỰ CHỤP + CHỤP BẰNG APP GỐC -->
+        <div class="w-full flex justify-between items-center max-w-sm px-1 text-slate-400 gap-1.5">
+          <button onclick="switchCamera()" class="px-2.5 py-1.5 bg-slate-900/80 rounded-full border border-slate-700 active:scale-95 transition text-[11px] flex items-center gap-1">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
             <span>Đổi cam</span>
           </button>
 
+          <button id="btnAutoModeToggle" onclick="toggleAutoCapture()" class="px-2.5 py-1.5 bg-emerald-950/90 text-emerald-300 border border-emerald-600/70 rounded-full text-[11px] font-bold active:scale-95 transition">
+            🤖 Tự chụp: BẬT
+          </button>
+
           <!-- Nút Chụp bằng camera gốc máy (Luôn hoạt động 100% khi trình duyệt chặn WebRTC) -->
-          <button onclick="document.getElementById('nativeCameraInput').click()" class="px-3 py-1.5 bg-indigo-600/90 hover:bg-indigo-500 text-white rounded-full text-[11px] font-bold shadow flex items-center gap-1.5 border border-indigo-400 active:scale-95 transition">
+          <button onclick="document.getElementById('nativeCameraInput').click()" class="px-2.5 py-1.5 bg-indigo-600/90 hover:bg-indigo-500 text-white rounded-full text-[11px] font-bold shadow flex items-center gap-1 border border-indigo-400 active:scale-95 transition">
             <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path></svg>
-            <span>Chụp máy gốc</span>
+            <span>Máy gốc</span>
           </button>
         </div>
 
@@ -239,14 +246,20 @@
     <!-- TAB 2: BẢNG ĐIỂM & DANH SÁCH BÀI CHẤM -->
     <!-- ----------------------------------------------------------------------- -->
     <div id="tabResults" class="tab-content w-full h-full flex-col bg-slate-950 overflow-hidden">
-      <!-- Search Bar -->
-      <div class="p-3 border-b border-slate-800 bg-slate-900/70 flex gap-2 items-center shrink-0">
-        <div class="relative flex-1">
-          <input type="text" id="searchSbdInput" oninput="renderSubmissionsList()" placeholder="Tìm số báo danh, mã đề..." class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-indigo-500" />
+      <!-- Search Bar + Bộ lọc nhanh -->
+      <div class="p-3 border-b border-slate-800 bg-slate-900/70 space-y-2 shrink-0">
+        <div class="flex gap-2 items-center">
+          <div class="relative flex-1">
+            <input type="text" id="searchSbdInput" oninput="renderSubmissionsList()" placeholder="Tìm số báo danh, tên, mã đề..." class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-indigo-500" />
+          </div>
+          <button onclick="refreshSubmissions()" class="p-1.5 bg-slate-800 text-slate-300 rounded-xl border border-slate-700 text-xs">
+            🔄
+          </button>
         </div>
-        <button onclick="refreshSubmissions()" class="p-1.5 bg-slate-800 text-slate-300 rounded-xl border border-slate-700 text-xs">
-          🔄
-        </button>
+        <div class="flex gap-2 text-[11px] font-bold">
+          <button onclick="setMobileFilter('all')" id="mobFltAll" class="flex-1 py-1.5 rounded-lg bg-indigo-600 text-white">Tất cả</button>
+          <button onclick="setMobileFilter('review')" id="mobFltReview" class="flex-1 py-1.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">⚠️ Cần kiểm tra</button>
+        </div>
       </div>
 
       <!-- Danh sách bài thi -->
@@ -386,23 +399,62 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
     </div>
   </div>
 
+  <!-- MODAL NHẬP MÃ PIN BẢO MẬT (NẾU SERVER YÊU CẦU) -->
+  <div id="pinAuthModal" class="fixed inset-0 z-[60] bg-slate-950/95 backdrop-blur flex items-center justify-center p-4 hidden">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-xs w-full space-y-3 shadow-2xl">
+      <div class="text-center">
+        <div class="text-2xl mb-1">🔐</div>
+        <h3 class="text-sm font-bold text-amber-400 uppercase">Xác Thực Truy Cập</h3>
+        <p class="text-[11px] text-slate-400">Máy chủ yêu cầu nhập mã PIN giáo viên</p>
+      </div>
+      <input type="password" id="mobPinInput" inputmode="numeric" placeholder="Nhập mã PIN..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-center text-sm font-mono font-bold text-white outline-none focus:border-emerald-500" />
+      <div id="mobPinError" class="text-[11px] text-rose-400 text-center hidden"></div>
+      <button onclick="submitMobilePin()" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs shadow">
+        Mở Khóa Ứng Dụng
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL SỬA NHANH BÀI THI TRÊN ĐIỆN THOẠI -->
+  <div id="mobileEditModal" class="fixed inset-0 z-50 bg-black/95 flex flex-col hidden">
+    <div class="p-3 bg-slate-900 border-b border-slate-800 flex justify-between items-center shrink-0">
+      <div>
+        <h4 class="text-xs font-bold text-amber-400 uppercase">✏️ Sửa Nhanh & Đối Soát</h4>
+        <p class="text-[10px] text-slate-400" id="mobEditSubInfo">---</p>
+      </div>
+      <button onclick="closeMobileEditModal()" class="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold">Đóng ✕</button>
+    </div>
+    <div id="mobEditBody" class="flex-1 overflow-y-auto p-3 space-y-3 text-xs"></div>
+    <div class="p-3 bg-slate-900 border-t border-slate-800 flex gap-2 shrink-0">
+      <button onclick="closeMobileEditModal()" class="flex-1 py-2.5 bg-slate-800 text-slate-300 rounded-xl font-bold text-xs">Hủy</button>
+      <button onclick="submitMobileEdit()" id="btnMobSaveEdit" class="flex-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black text-xs shadow">
+        ✓ Lưu & Chấm Lại
+      </button>
+    </div>
+  </div>
+
   <!-- ========================================================================= -->
-  <!-- MODAL XEM CHI TIẾT ẢNH BÀI CHẤM BÚT ĐỎ (CÓ SPINNER VÀ TỰ SỬA ROUTE) -->
+  <!-- MODAL XEM CHI TIẾT ẢNH BÀI CHẤM BÚT ĐỎ (HỖ TRỢ ZOOM PINCH & DOUBLE-TAP) -->
   <!-- ========================================================================= -->
   <div id="imageViewerModal" class="fixed inset-0 z-50 bg-black/95 flex flex-col justify-between hidden">
-    <div class="p-3 bg-slate-900/90 backdrop-blur flex justify-between items-center z-10 border-b border-slate-800">
-      <div>
-        <h4 class="text-xs font-bold text-amber-400" id="viewerTitle">Bài làm</h4>
+    <div class="p-3 bg-slate-900/90 backdrop-blur flex justify-between items-center z-10 border-b border-slate-800 gap-2">
+      <div class="min-w-0 flex-1">
+        <h4 class="text-xs font-bold text-amber-400 truncate" id="viewerTitle">Bài làm</h4>
         <p class="text-[10px] text-slate-400" id="viewerSubtitle">Chi tiết tem bút đỏ</p>
       </div>
-      <button onclick="closeImageViewer()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold active:scale-95 transition">Đóng ✕</button>
+      <div class="flex items-center gap-1 shrink-0">
+        <button onclick="adjustMobileZoom(-0.35)" class="px-2 py-1 bg-slate-800 text-white rounded-lg text-xs font-bold">-</button>
+        <button onclick="resetMobileZoom()" class="px-2 py-1 bg-slate-800 text-emerald-300 rounded-lg text-[10px] font-bold" id="mobZoomLabel">100%</button>
+        <button onclick="adjustMobileZoom(0.35)" class="px-2 py-1 bg-slate-800 text-white rounded-lg text-xs font-bold">+</button>
+        <button onclick="closeImageViewer()" class="ml-1 px-3 py-1 bg-rose-700 text-white rounded-lg text-xs font-bold active:scale-95 transition">Đóng ✕</button>
+      </div>
     </div>
-    <div class="flex-1 overflow-auto flex items-center justify-center p-2 relative">
+    <div id="viewerImageWrap" class="flex-1 overflow-auto flex items-center justify-center p-2 relative touch-pan-x touch-pan-y">
       <div id="viewerLoading" class="text-slate-400 text-xs flex items-center gap-2">
         <svg class="animate-spin w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
         <span>Đang tải ảnh bài chấm...</span>
       </div>
-      <img id="viewerImage" src="" alt="Bài làm" class="max-w-full max-h-full object-contain rounded-lg shadow-2xl hidden">
+      <img id="viewerImage" src="" alt="Bài làm" class="max-w-full max-h-full object-contain rounded-lg shadow-2xl hidden origin-center transition-transform duration-100">
     </div>
   </div>
 
@@ -437,7 +489,17 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
     let videoTrack = null;
     let facingMode = "environment";
     let isGrading = false;
-    let opticalInterval = null;
+    let isAutoCaptureEnabled = true;
+    let lastScannedSbd = "";
+    let mobileFilterMode = "all";
+    let editingMobileSubId = null;
+    let viewerScale = 1.0;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1.0;
+    let lastTapTime = 0;
+    let opticalRafId = null;
+    let opticalLoopActive = false;
+    let lastOpticalTs = 0;
     let lock4Frames = 0;
     let lastScanCooldownUntil = 0;
     let lastValidCornersNorm = null;
@@ -449,6 +511,20 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
     let sessionRetryTimer = null;
     let sessionRetryCount = 0;
     let cameraWatchdogTimer = null;
+    let sharedAudioCtx = null;
+    let activeExamId = localStorage.getItem("omr_mobile_exam_id") || "";
+    let isSyncingOfflineQueue = false;
+
+    // Pre-allocated buffers cho nhận diện mốc quang học (tránh cấp phát ~3MB mỗi frame gây GC spike)
+    const OPT_W = 480;
+    const OPT_H = 693; // 480 * 1.44375
+    const OPT_TOTAL_PIXELS = OPT_W * OPT_H;
+    const optGray = new Uint8Array(OPT_TOTAL_PIXELS);
+    const optBinary = new Uint8Array(OPT_TOTAL_PIXELS);
+    const optIntegral = new Int32Array((OPT_W + 1) * (OPT_H + 1));
+    const optVisited = new Uint8Array(OPT_TOTAL_PIXELS);
+    const optQX = new Int32Array(1500);
+    const optQY = new Int32Array(1500);
 
     let sessionData = {
       active_exam_id: null,
@@ -465,12 +541,18 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
       { id: "reticle-br", name: "Dưới-Phải", matched: false }
     ];
 
-    // Phát âm thanh phản hồi bằng Web Audio API
+    // Phát âm thanh phản hồi bằng Web Audio API (tái sử dụng 1 AudioContext tránh cạn hardware context)
     function playBeep(isSuccess = true) {
       try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        const ctx = new AudioContext();
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+          sharedAudioCtx = new AudioCtx();
+        }
+        if (sharedAudioCtx.state === "suspended") {
+          sharedAudioCtx.resume().catch(() => {});
+        }
+        const ctx = sharedAudioCtx;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.connect(gain);
@@ -571,15 +653,43 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
     // =========================================================================
     // KHỞI ĐỘNG ỨNG DỤNG (BẬT CAMERA NGAY LẬP TỨC TRONG 200MS, KHÔNG CHỜ SERVER)
     // =========================================================================
+    function startOpticalLoop() {
+      if (opticalLoopActive) return;
+      opticalLoopActive = true;
+      lastOpticalTs = 0;
+      const step = (ts) => {
+        if (!opticalLoopActive) return;
+        if (ts - lastOpticalTs >= 120) {
+          lastOpticalTs = ts;
+          runOpticalMarkerDetection();
+        }
+        opticalRafId = requestAnimationFrame(step);
+      };
+      opticalRafId = requestAnimationFrame(step);
+    }
+
+    function stopOpticalLoop() {
+      opticalLoopActive = false;
+      if (opticalRafId !== null) {
+        cancelAnimationFrame(opticalRafId);
+        opticalRafId = null;
+      }
+    }
+
     function initApp() {
       // 1. Mở Camera tức thì, không bị chặn bởi mạng
       startCamera();
 
-      // 2. Tải dữ liệu đợt thi ngầm với cơ chế tự động thử lại khi máy chủ Render khởi động
-      fetchSessionWithRetry();
+      // 2. Kiểm tra PIN & tải dữ liệu đợt thi ngầm + đồng bộ hàng đợi offline
+      checkMobilePinAndLoad();
+      updateOfflineQueueBadge();
+      window.addEventListener("online", () => {
+        showNotificationToast("✓ Đã có kết nối mạng! Đang đồng bộ phiếu chờ...", false);
+        syncOfflineQueue();
+      });
 
-      // 3. Khởi động vòng lặp kiểm tra mốc quang học 90ms/chu kỳ
-      if (!opticalInterval) opticalInterval = setInterval(runOpticalMarkerDetection, 90);
+      // 3. Khởi động vòng lặp kiểm tra mốc quang học bằng rAF throttle 120ms
+      startOpticalLoop();
 
       // Chạm màn hình để bật video nếu bị chặn autoplay
       document.body.addEventListener("click", () => {
@@ -588,6 +698,18 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
           video.play().catch(e => {});
         }
       }, { once: true });
+
+      // Dừng camera & vòng lặp khi chuyển app/tắt màn hình để tránh nóng máy
+      document.addEventListener("visibilitychange", () => {
+        const scannerActive = document.getElementById("tabScanner")?.classList.contains("active");
+        if (document.hidden) {
+          stopOpticalLoop();
+          stopCamera();
+        } else if (scannerActive) {
+          startCamera();
+          startOpticalLoop();
+        }
+      });
     }
 
     if (document.readyState === "loading") {
@@ -619,11 +741,152 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
 
       if (tabId === "tabScanner") {
         if (!currentStream) startCamera();
-        if (!opticalInterval) opticalInterval = setInterval(runOpticalMarkerDetection, 90);
+        startOpticalLoop();
       } else {
-        if (opticalInterval) { clearInterval(opticalInterval); opticalInterval = null; }
+        stopOpticalLoop();
+        stopCamera();
         if (tabId === "tabResults") renderSubmissionsList();
         if (tabId === "tabExam") renderExamsList();
+      }
+    }
+
+    // =========================================================================
+    // BẢO MẬT PIN & HÀNG ĐỢI OFFLINE INDEXEDDB (OMROfflineDB)
+    // =========================================================================
+    async function checkMobilePinAndLoad() {
+      try {
+        const res = await fetch("/api/auth/status", { cache: "no-store" });
+        if (res.ok) {
+          const st = await res.json();
+          if (st.pin_required && !st.authenticated) {
+            document.getElementById("pinAuthModal")?.classList.remove("hidden");
+            return;
+          }
+        }
+      } catch (e) {}
+      await fetchSessionWithRetry();
+      syncOfflineQueue();
+    }
+
+    async function submitMobilePin() {
+      const inp = document.getElementById("mobPinInput");
+      const errEl = document.getElementById("mobPinError");
+      const pin = (inp?.value || "").trim();
+      if (!pin) return;
+      try {
+        const res = await fetch("/api/auth/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin })
+        });
+        if (!res.ok) {
+          if (errEl) { errEl.innerText = "Mã PIN không chính xác."; errEl.classList.remove("hidden"); }
+          return;
+        }
+        if (errEl) errEl.classList.add("hidden");
+        document.getElementById("pinAuthModal")?.classList.add("hidden");
+        await fetchSessionWithRetry();
+        syncOfflineQueue();
+      } catch (e) {
+        if (errEl) { errEl.innerText = "Lỗi kết nối máy chủ."; errEl.classList.remove("hidden"); }
+      }
+    }
+
+    function openOfflineDb() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject(new Error("No IndexedDB"));
+        const req = indexedDB.open("OMROfflineDB", 1);
+        req.onupgradeneeded = (ev) => {
+          const db = ev.target.result;
+          if (!db.objectStoreNames.contains("pending_scans")) {
+            db.createObjectStore("pending_scans", { keyPath: "id", autoIncrement: true });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function offlineQueueAdd(item) {
+      const db = await openOfflineDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction("pending_scans", "readwrite");
+        const req = tx.objectStore("pending_scans").add(item);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function offlineQueueGetAll() {
+      const db = await openOfflineDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction("pending_scans", "readonly");
+        const req = tx.objectStore("pending_scans").getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function offlineQueueDelete(id) {
+      const db = await openOfflineDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction("pending_scans", "readwrite");
+        const req = tx.objectStore("pending_scans").delete(id);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function updateOfflineQueueBadge() {
+      const badge = document.getElementById("offlineQueueBadge");
+      if (!badge) return;
+      try {
+        const items = await offlineQueueGetAll();
+        if (items.length > 0) {
+          badge.innerText = `⏳ ${items.length} chờ gửi`;
+          badge.classList.remove("hidden");
+        } else {
+          badge.classList.add("hidden");
+        }
+      } catch (e) {}
+    }
+
+    async function syncOfflineQueue() {
+      if (isSyncingOfflineQueue || !navigator.onLine) return;
+      isSyncingOfflineQueue = true;
+      try {
+        const items = await offlineQueueGetAll();
+        if (!items.length) return;
+        let synced = 0;
+        for (const item of items) {
+          const fd = new FormData();
+          fd.append("file", item.blob, item.filename || `Offline_${item.created_at}.jpg`);
+          if (item.corners) fd.append("corners", JSON.stringify(item.corners));
+          if (item.exam_id) fd.append("exam_id", item.exam_id);
+          try {
+            const res = await fetch("/api/grade-single-file", { method: "POST", body: fd });
+            if (res.ok || res.status === 422 || res.status === 400) {
+              await offlineQueueDelete(item.id);
+              if (res.ok) synced++;
+            } else if (res.status === 401) {
+              document.getElementById("pinAuthModal")?.classList.remove("hidden");
+              break;
+            } else {
+              break;
+            }
+          } catch (netErr) {
+            break;
+          }
+        }
+        await updateOfflineQueueBadge();
+        if (synced > 0) {
+          showNotificationToast(`✓ Đã đồng bộ & chấm ${synced} phiếu từ hàng đợi offline!`, false);
+          await refreshSessionData();
+          renderSubmissionsList();
+        }
+      } catch (e) {
+      } finally {
+        isSyncingOfflineQueue = false;
       }
     }
 
@@ -644,11 +907,20 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
       const timeoutId = setTimeout(() => controller.abort(), 8000);
 
       try {
-        const res = await fetch("/api/session", { signal: controller.signal, cache: "no-store" });
+        const qs = activeExamId ? `?exam_id=${encodeURIComponent(activeExamId)}` : "";
+        const res = await fetch(`/api/session${qs}`, { signal: controller.signal, cache: "no-store" });
         clearTimeout(timeoutId);
+        if (res.status === 401) {
+          document.getElementById("pinAuthModal")?.classList.remove("hidden");
+          return;
+        }
         if (!res.ok) throw new Error("HTTP " + res.status);
         
         sessionData = await res.json();
+        if (sessionData.active_exam_id) {
+          activeExamId = sessionData.active_exam_id;
+          localStorage.setItem("omr_mobile_exam_id", activeExamId);
+        }
         sessionRetryCount = 0;
         
         const count = sessionData.submissions ? sessionData.submissions.length : 0;
@@ -711,13 +983,29 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
     // =========================================================================
     // CAMERA & NHẬN DIỆN MỐC QUANG HỌC CHUẨN XÁC
     // =========================================================================
-    async function startCamera() {
+    function stopCamera() {
+      if (cameraWatchdogTimer) {
+        clearTimeout(cameraWatchdogTimer);
+        cameraWatchdogTimer = null;
+      }
       if (currentStream) {
         try {
           currentStream.getTracks().forEach(t => t.stop());
         } catch(e) {}
         currentStream = null;
       }
+      videoTrack = null;
+      isTorchOn = false;
+      const torchLabel = document.getElementById("torchLabel");
+      if (torchLabel) torchLabel.innerText = "Bật đèn";
+      const video = document.getElementById("videoElement");
+      if (video) {
+        video.srcObject = null;
+      }
+    }
+
+    async function startCamera() {
+      stopCamera();
 
       const video = document.getElementById("videoElement");
       if (!video) return;
@@ -871,8 +1159,8 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
       const sh = Math.min(vh - sy, fRect.height / scale);
       if (sw <= 10 || sh <= 10) return;
 
-      const W = 480;
-      const H = 693; // 480 * 1.44375
+      const W = OPT_W;
+      const H = OPT_H;
 
       const overlayCanvas = document.getElementById("overlayCanvas");
       if (overlayCanvas) {
@@ -902,12 +1190,13 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
       const imgData = ctx.getImageData(0, 0, W, H);
       const data = imgData.data;
 
-      // 2. Grayscale & Integral Image để nhị phân hóa thích nghi cục bộ (cửa sổ 35x35 px)
-      const totalPixels = W * H;
-      const gray = new Uint8Array(totalPixels);
-      const binary = new Uint8Array(totalPixels);
+      // 2. Grayscale & Integral Image dùng pre-allocated buffers (không cấp phát mỗi frame)
+      const totalPixels = OPT_TOTAL_PIXELS;
+      const gray = optGray;
+      const binary = optBinary;
+      binary.fill(0);
       const intW = W + 1;
-      const integral = new Int32Array((W + 1) * (H + 1));
+      const integral = optIntegral;
 
       let ptr = 0;
       for (let y = 0; y < H; y++) {
@@ -954,10 +1243,11 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
       }
 
       // 3. Connected Components & Lọc mốc vuông đen chuẩn
-      const visited = new Uint8Array(totalPixels);
+      const visited = optVisited;
+      visited.fill(0);
       const candidates = [];
-      const qX = new Int32Array(1500);
-      const qY = new Int32Array(1500);
+      const qX = optQX;
+      const qY = optQY;
 
       for (let y = 3; y < H - 3; y++) {
         for (let x = 3; x < W - 3; x++) {
@@ -1324,8 +1614,16 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
         if (viewfinder) viewfinder.className = "relative w-[92%] max-w-[380px] aspect-[1/1.444] border-2 border-emerald-400 rounded-2xl viewfinder-mask shadow-[0_0_28px_rgba(16,185,129,0.9)] transition-all flex flex-col justify-between p-1 overflow-hidden";
         if (guideBox) guideBox.className = "text-center text-[11px] font-bold text-emerald-200 bg-emerald-950/95 px-4 py-1.5 rounded-full mx-auto shadow-xl border border-emerald-500 animate-pulse flex items-center gap-1.5 pointer-events-auto";
         if (guideIcon) guideIcon.innerText = "✓";
-        if (guideBoxText) guideBoxText.innerText = "ĐÃ KHÓA ĐỦ HỆ THỐNG MỐC! ĐANG CHỤP...";
-        if (guideSubText) guideSubText.innerText = "Giữ chắc tay, hệ thống đang chụp chớp nhoáng và chấm bài...";
+        if (guideBoxText) {
+          guideBoxText.innerText = isAutoCaptureEnabled
+            ? "ĐÃ KHÓA ĐỦ HỆ THỐNG MỐC! ĐANG CHỤP..."
+            : "ĐÃ KHÓA ĐỦ MỐC! BẤM NÚT CHỤP NGAY";
+        }
+        if (guideSubText) {
+          guideSubText.innerText = isAutoCaptureEnabled
+            ? "Giữ chắc tay, hệ thống đang chụp chớp nhoáng và chấm bài..."
+            : "Chế độ thủ công đang bật: hãy bấm 'Chụp và chấm ngay'.";
+        }
 
         if (scanStatusTitle) scanStatusTitle.className = "text-xs font-bold text-emerald-400 flex items-center justify-center gap-1.5";
         if (scanPingDot) scanPingDot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-ping";
@@ -1338,8 +1636,8 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
           if (el) { el.classList.remove("unmatched"); el.classList.add("matched"); }
         });
 
-        // Tự động kích hoạt chụp chớp nhoáng ngay sau 2 chu kỳ ổn định (~150ms), có cooldown 0.8s giữa các bài
-        if (lock4Frames >= 2 && Date.now() >= lastScanCooldownUntil) {
+        // Tự động kích hoạt chụp khi bật Auto Capture, ổn định >= 2 chu kỳ và qua cooldown 1.8s
+        if (isAutoCaptureEnabled && lock4Frames >= 2 && Date.now() >= lastScanCooldownUntil) {
           playBeep(true);
           if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
           executeGradingProcess();
@@ -1405,9 +1703,11 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
       // 1. Chụp nhanh 2 frame liên tiếp (cách nhau 35ms) và chọn frame sắc nét nhất (chống rung tay tức thời)
       let bestCanvas = null;
       let maxSharpness = -1;
+      const burstCanvases = [];
 
       for (let burstIdx = 0; burstIdx < 2; burstIdx++) {
         const tempCanvas = document.createElement("canvas");
+        burstCanvases.push(tempCanvas);
         tempCanvas.width = vw;
         tempCanvas.height = vh;
         const tempCtx = tempCanvas.getContext("2d", { willReadFrequently: true });
@@ -1438,7 +1738,7 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
         }
       }
 
-      // 2. Crop sát vùng 4 góc phiếu mở rộng 4.5% lề an toàn, thu phóng cạnh dài nhất về max 1150px
+      // 2. Crop sát vùng 4 góc phiếu mở rộng 4.5% lề an toàn, thu phóng cạnh dài nhất về max 1450px
       const finalCanvas = document.getElementById("captureCanvas");
       let cornersToSend = null;
 
@@ -1481,7 +1781,13 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
         cornersToSend = null;
       }
 
+      // Giải phóng bộ nhớ các canvas tạm sau khi đã copy sang finalCanvas
+      burstCanvases.forEach(c => { c.width = 0; c.height = 0; });
+      bestCanvas = null;
+
       finalCanvas.toBlob(async (blob) => {
+        finalCanvas.width = 0;
+        finalCanvas.height = 0;
         if (!blob) {
           isGrading = false;
           resetGuidanceHUD();
@@ -1517,10 +1823,28 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
       if (corners) {
         fd.append("corners", JSON.stringify(corners));
       }
+      if (activeExamId) {
+        fd.append("exam_id", activeExamId);
+      }
       lastValidCornersNorm = null;
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+
       try {
-        const res = await fetch("/api/grade-single-file", { method: "POST", body: fd });
+        if (!navigator.onLine) {
+          throw new TypeError("Offline");
+        }
+        const res = await fetch("/api/grade-single-file", { method: "POST", body: fd, signal: controller.signal });
+        clearTimeout(timeoutId);
+
+        if (res.status === 401) {
+          document.getElementById("pinAuthModal")?.classList.remove("hidden");
+          return;
+        }
+        if (res.status >= 502) {
+          throw new Error("SERVER_UNAVAILABLE");
+        }
         
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
@@ -1541,30 +1865,72 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
             showNotificationToast(sub.error_msg || "Ảnh chụp không đạt chuẩn. Vui lòng chụp thẳng và đủ sáng.", true);
             refreshSessionData().then(() => renderSubmissionsList());
           } else {
-            // 1. Phản hồi âm thanh, rung & hiển thị điểm tức thì
+            // 1. Kiểm tra trùng SBD với bài trước đó để cảnh báo rút phiếu chậm
+            const sbdClean = String(sub.sbd || "").trim();
+            const isValidSbd = sbdClean && !sbdClean.includes("?") && !sbdClean.includes("[");
+            const isDupSbd = isValidSbd && (
+              sbdClean === lastScannedSbd ||
+              (sessionData.submissions || []).some(old => old.submission_id !== sub.submission_id && String(old.sbd || "").trim() === sbdClean)
+            );
+            if (isValidSbd) lastScannedSbd = sbdClean;
+
+            // 2. Phản hồi âm thanh, rung & hiển thị điểm tức thì
             playBeep(true);
-            if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+            if (isDupSbd) {
+              if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+              showNotificationToast(`⚠️ Cảnh báo: SBD ${sbdClean} đã có trong danh sách (kiểm tra trùng phiếu)!`, true);
+            } else if (navigator.vibrate) {
+              navigator.vibrate([60, 40, 120]);
+            }
             showResultToast(sub);
 
-            // 2. Cập nhật nhanh số đếm (+1 bài) ngay lập tức không đợi tải lại session
+            // 3. Cập nhật nhanh số đếm (+1 bài) ngay lập tức không đợi tải lại session
             const badgeEl = document.getElementById("badgeSubCount");
             if (badgeEl) {
               const nextCount = data.total_submissions_count || ((sessionData.submissions ? sessionData.submissions.length : 0) + 1);
               badgeEl.innerText = `${nextCount} bài`;
             }
 
-            // 3. Đồng bộ lại danh sách ngầm (non-blocking) để mở khóa quét ngay sau 0.8s cooldown
+            // 4. Đồng bộ lại danh sách ngầm (non-blocking)
             refreshSessionData().then(() => renderSubmissionsList());
           }
         }
       } catch (err) {
+        clearTimeout(timeoutId);
+        const isNetworkErr = !navigator.onLine || err.name === "AbortError" || err instanceof TypeError || err.message === "SERVER_UNAVAILABLE";
+        if (isNetworkErr) {
+          try {
+            await offlineQueueAdd({
+              blob: blobOrFile,
+              filename: filename,
+              corners: corners,
+              exam_id: activeExamId,
+              created_at: Date.now()
+            });
+            await updateOfflineQueueBadge();
+            playBeep(true);
+            showNotificationToast("📶 Mất kết nối! Đã lưu tạm vào hàng đợi offline, sẽ tự chấm khi có mạng.", false);
+            return;
+          } catch (idbErr) {}
+        }
         playBeep(false);
         showNotificationToast("Lỗi kết nối máy chủ: " + err.message, true);
       } finally {
-        lastScanCooldownUntil = Date.now() + 800;
+        lastScanCooldownUntil = Date.now() + 1800;
         isGrading = false;
         lock4Frames = 0;
         resetGuidanceHUD();
+      }
+    }
+
+    function toggleAutoCapture() {
+      isAutoCaptureEnabled = !isAutoCaptureEnabled;
+      const btn = document.getElementById("btnAutoModeToggle");
+      if (btn) {
+        btn.innerText = isAutoCaptureEnabled ? "🤖 Tự chụp: BẬT" : "✋ Thủ công";
+        btn.className = isAutoCaptureEnabled
+          ? "px-2.5 py-1.5 bg-emerald-950/90 text-emerald-300 border border-emerald-600/70 rounded-full text-[11px] font-bold active:scale-95 transition"
+          : "px-2.5 py-1.5 bg-amber-950/90 text-amber-300 border border-amber-500/70 rounded-full text-[11px] font-bold active:scale-95 transition";
       }
     }
 
@@ -1607,21 +1973,35 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
     // =========================================================================
     // HIỂN THỊ DANH SÁCH BÀI LÀM (TAB 2)
     // =========================================================================
+    function setMobileFilter(mode) {
+      mobileFilterMode = mode;
+      const bAll = document.getElementById("mobFltAll");
+      const bRev = document.getElementById("mobFltReview");
+      if (bAll && bRev) {
+        bAll.className = mode === "all" ? "flex-1 py-1.5 rounded-lg bg-indigo-600 text-white" : "flex-1 py-1.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700";
+        bRev.className = mode === "review" ? "flex-1 py-1.5 rounded-lg bg-amber-600 text-white" : "flex-1 py-1.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700";
+      }
+      renderSubmissionsList();
+    }
+
     function renderSubmissionsList() {
       const container = document.getElementById("resultsListContainer");
       const subs = sessionData.submissions || [];
       const query = (document.getElementById("searchSbdInput").value || "").trim().toLowerCase();
 
       const filtered = subs.filter(s => {
+        const isReview = s.has_error || s.status === "NEEDS_REVIEW" || (s.anomalies && s.anomalies.length > 0);
+        if (mobileFilterMode === "review" && !isReview) return false;
         const sbd = (s.sbd || "").toLowerCase();
         const code = (s.exam_code || "").toLowerCase();
-        return !query || sbd.includes(query) || code.includes(query);
+        const sname = (s.student_name || "").toLowerCase();
+        return !query || sbd.includes(query) || code.includes(query) || sname.includes(query);
       });
 
       if (filtered.length === 0) {
         container.innerHTML = `
           <div class="text-center text-slate-500 py-16 text-xs">
-            ${query ? "Không tìm thấy bài thi khớp số báo danh này." : "Chưa có bài thi nào được chấm trong đợt này."}
+            ${query || mobileFilterMode === "review" ? "Không tìm thấy bài thi phù hợp bộ lọc." : "Chưa có bài thi nào được chấm trong đợt này."}
           </div>
         `;
         return;
@@ -1629,24 +2009,30 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
 
       container.innerHTML = filtered.map(sub => {
         const isErr = sub.has_error;
+        const anomsCount = (sub.anomalies || []).length;
         const total = sub.scores ? sub.scores.total : 0.0;
         return `
-          <div onclick="openImageViewer('${sub.submission_id}', 'SBD: ${sub.sbd || 'Chưa rõ'} - Đề: ${sub.exam_code || '---'}')" class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex justify-between items-center active:scale-[0.99] transition cursor-pointer">
-            <div class="flex items-center gap-3">
-              <div class="w-10 h-10 ${isErr ? 'bg-rose-950 border-rose-800 text-rose-300' : 'bg-indigo-950 border-indigo-800 text-emerald-400'} border rounded-xl flex items-center justify-center font-black text-sm">
+          <div onclick="openImageViewer('${sub.submission_id}', 'SBD: ${sub.sbd || 'Chưa rõ'} - Đề: ${sub.exam_code || '---'}')" class="bg-slate-900 border ${anomsCount > 0 ? 'border-amber-600/60' : 'border-slate-800'} rounded-xl p-3 flex justify-between items-center active:scale-[0.99] transition cursor-pointer">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 shrink-0 ${isErr ? 'bg-rose-950 border-rose-800 text-rose-300' : (anomsCount > 0 ? 'bg-amber-950 border-amber-700 text-amber-300' : 'bg-indigo-950 border-indigo-800 text-emerald-400')} border rounded-xl flex items-center justify-center font-black text-sm">
                 ${isErr ? '!' : total}
               </div>
-              <div>
-                <div class="flex items-center gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-xs font-bold text-white">SBD: ${sub.sbd || 'Chưa rõ'}</span>
                   <span class="text-[9px] bg-slate-800 text-slate-400 px-1.5 py-0.2 rounded font-mono">Đề: ${sub.exam_code || '---'}</span>
+                  ${anomsCount > 0 ? `<span class="text-[9px] bg-amber-900/90 text-amber-300 px-1.5 py-0.2 rounded font-bold">${anomsCount} cờ</span>` : ''}
                 </div>
+                ${sub.student_name ? `<p class="text-[10px] font-semibold text-indigo-300 truncate">${sub.student_name}</p>` : ''}
                 <p class="text-[10px] text-slate-400 mt-0.5 truncate max-w-[180px]">
                   ${isErr ? (sub.error_msg || 'Lỗi nhận diện') : `P1: ${sub.scores.p1} | P2: ${sub.scores.p2} | P3: ${sub.scores.p3}`}
                 </p>
               </div>
             </div>
-            <div class="flex items-center gap-2" onclick="event.stopPropagation()">
+            <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
+              <button onclick="openMobileEditModal('${sub.submission_id}')" class="p-1.5 text-amber-400 hover:text-amber-300 text-xs" title="Sửa nhanh">
+                ✏️
+              </button>
               <button onclick="openImageViewer('${sub.submission_id}', 'SBD: ${sub.sbd || 'Chưa rõ'}')" class="p-1.5 text-indigo-400 hover:text-indigo-300 text-xs" title="Xem chi tiết">
                 🔍
               </button>
@@ -1659,6 +2045,174 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
       }).join("");
     }
 
+    function openMobileEditModal(subId) {
+      const sub = (sessionData.submissions || []).find(s => s.submission_id === subId);
+      if (!sub) return;
+      editingMobileSubId = subId;
+      document.getElementById("mobEditSubInfo").innerText = `${sub.file_name || subId} (${sub.student_name || 'Chưa rõ tên'})`;
+
+      const p1 = sub.details?.part1 || {};
+      const p2 = sub.details?.part2 || {};
+      const p3 = sub.details?.part3 || {};
+      const anoms = sub.anomalies || [];
+
+      const body = document.getElementById("mobEditBody");
+      body.innerHTML = `
+        ${anoms.length > 0 ? `
+          <div class="bg-amber-950/60 border border-amber-700/70 rounded-xl p-2.5 space-y-1">
+            <div class="text-[10px] font-bold text-amber-300 uppercase">Cảnh báo cần kiểm tra (${anoms.length}):</div>
+            ${anoms.map(a => `<div class="text-[11px] text-amber-100">• ${a.msg}</div>`).join("")}
+          </div>` : ''}
+
+        <div class="grid grid-cols-2 gap-2 bg-slate-900 border border-slate-800 rounded-xl p-3">
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">Số báo danh:</label>
+            <input type="text" id="mobEditSbd" value="${sub.sbd || ''}" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white">
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-1">Mã đề (4 số):</label>
+            <input type="text" id="mobEditMade" value="${sub.exam_code || ''}" maxlength="4" class="w-full bg-slate-950 border border-indigo-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-amber-300">
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="font-bold text-slate-300 text-[11px]">Phần I (Chọn nhanh A/B/C/D):</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            ${Object.entries(p1).map(([q, ans]) => `
+              <div class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-lg px-2 py-1">
+                <span class="font-mono text-[10px] text-slate-400">C${q}</span>
+                <div class="flex gap-1" id="mobP1Grp_${q}" data-val="${ans || ''}">
+                  ${['A','B','C','D'].map(opt => `
+                    <button type="button" onclick="mobPickP1('${q}','${opt}',this)" class="w-6 h-6 rounded text-[10px] font-bold ${ans === opt ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400'}">${opt}</button>
+                  `).join("")}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="font-bold text-slate-300 text-[11px]">Phần II (Đúng / Sai):</div>
+          <div class="space-y-1.5">
+            ${Object.entries(p2).map(([q, rows]) => `
+              <div class="bg-slate-950 border border-slate-800 rounded-lg p-2">
+                <div class="text-[10px] font-bold text-slate-300 mb-1">Câu ${q}</div>
+                <div class="grid grid-cols-4 gap-1.5">
+                  ${['a','b','c','d'].map(rk => `
+                    <div class="flex items-center justify-between bg-slate-900 rounded px-1.5 py-1" id="mobP2Grp_${q}_${rk}" data-val="${rows[rk] || ''}">
+                      <span class="text-[10px] text-slate-400">${rk}</span>
+                      <div class="flex gap-0.5">
+                        ${['Đ','S'].map(tf => `
+                          <button type="button" onclick="mobPickP2('${q}','${rk}','${tf}',this)" class="w-5 h-5 rounded text-[10px] font-bold ${rows[rk] === tf ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400'}">${tf}</button>
+                        `).join("")}
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="font-bold text-slate-300 text-[11px]">Phần III (Trả lời ngắn):</div>
+          <div class="grid grid-cols-3 gap-2">
+            ${Object.entries(p3).map(([q, item]) => `
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">Câu ${q}</label>
+                <input type="number" step="any" id="mobEditP3_${q}" value="${item && item.is_valid && item.normalized_value !== null ? item.normalized_value : ''}" placeholder="${item?.raw_string || '-'}" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-white text-center">
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+
+      document.getElementById("mobileEditModal").classList.remove("hidden");
+    }
+
+    function mobPickP1(q, opt, btn) {
+      const grp = document.getElementById(`mobP1Grp_${q}`);
+      if (!grp) return;
+      const cur = grp.dataset.val;
+      const next = (cur === opt) ? "" : opt;
+      grp.dataset.val = next;
+      grp.querySelectorAll("button").forEach(b => {
+        b.className = (b.innerText === next) ? "w-6 h-6 rounded text-[10px] font-bold bg-emerald-600 text-white" : "w-6 h-6 rounded text-[10px] font-bold bg-slate-800 text-slate-400";
+      });
+    }
+
+    function mobPickP2(q, rk, tf, btn) {
+      const grp = document.getElementById(`mobP2Grp_${q}_${rk}`);
+      if (!grp) return;
+      const cur = grp.dataset.val;
+      const next = (cur === tf) ? "" : tf;
+      grp.dataset.val = next;
+      grp.querySelectorAll("button").forEach(b => {
+        b.className = (b.innerText === next) ? "w-5 h-5 rounded text-[10px] font-bold bg-emerald-600 text-white" : "w-5 h-5 rounded text-[10px] font-bold bg-slate-800 text-slate-400";
+      });
+    }
+
+    function closeMobileEditModal() {
+      editingMobileSubId = null;
+      document.getElementById("mobileEditModal").classList.add("hidden");
+    }
+
+    async function submitMobileEdit() {
+      if (!editingMobileSubId) return;
+      const sub = (sessionData.submissions || []).find(s => s.submission_id === editingMobileSubId);
+      if (!sub) return;
+
+      const btn = document.getElementById("btnMobSaveEdit");
+      if (btn) { btn.disabled = true; btn.innerText = "Đang lưu..."; }
+
+      const p1Data = {};
+      Object.keys(sub.details?.part1 || {}).forEach(q => {
+        const grp = document.getElementById(`mobP1Grp_${q}`);
+        p1Data[q] = grp ? grp.dataset.val : (sub.details.part1[q] || "");
+      });
+
+      const p2Data = {};
+      Object.keys(sub.details?.part2 || {}).forEach(q => {
+        p2Data[q] = {};
+        ['a','b','c','d'].forEach(rk => {
+          const grp = document.getElementById(`mobP2Grp_${q}_${rk}`);
+          p2Data[q][rk] = grp ? grp.dataset.val : (sub.details.part2[q]?.[rk] || "");
+        });
+      });
+
+      const p3Data = {};
+      Object.keys(sub.details?.part3 || {}).forEach(q => {
+        const inp = document.getElementById(`mobEditP3_${q}`);
+        p3Data[q] = inp && inp.value.trim() !== "" ? parseFloat(inp.value) : null;
+      });
+
+      try {
+        const res = await fetch("/api/update-submission", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            submission_id: editingMobileSubId,
+            exam_id: activeExamId || null,
+            sbd: document.getElementById("mobEditSbd")?.value.trim() || sub.sbd,
+            exam_code: (document.getElementById("mobEditMade")?.value.trim() || sub.exam_code || "").padStart(4, "0"),
+            part1: p1Data,
+            part2: p2Data,
+            part3: p3Data
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Lỗi cập nhật");
+        showNotificationToast(`✓ Đã cập nhật! Điểm mới: ${data.updated_submission?.scores?.total ?? 0}`, false);
+        closeMobileEditModal();
+        await refreshSessionData();
+        renderSubmissionsList();
+      } catch (err) {
+        showNotificationToast("Lỗi lưu bài: " + err.message, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerText = "✓ Lưu & Chấm Lại"; }
+      }
+    }
+
     async function refreshSubmissions() {
       await refreshSessionData();
       renderSubmissionsList();
@@ -1667,7 +2221,8 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
     async function deleteSubmissionMobile(subId) {
       if (!confirm("Bạn có chắc chắn muốn xóa bài thi này?")) return;
       try {
-        const res = await fetch(`/api/delete-submission/${subId}`, { method: "DELETE" });
+        const qs = activeExamId ? `?exam_id=${encodeURIComponent(activeExamId)}` : "";
+        const res = await fetch(`/api/delete-submission/${subId}${qs}`, { method: "DELETE" });
         if (res.ok) {
           await refreshSessionData();
           renderSubmissionsList();
@@ -1680,7 +2235,57 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
     // =========================================================================
     // XEM ẢNH BÀI CHẤM TOÀN MÀN HÌNH (TỰ ĐỘNG FALLBACK CẢ 2 ROUTE)
     // =========================================================================
+    function applyMobileViewerZoom() {
+      const img = document.getElementById("viewerImage");
+      const lbl = document.getElementById("mobZoomLabel");
+      if (img) img.style.transform = `scale(${viewerScale})`;
+      if (lbl) lbl.innerText = `${Math.round(viewerScale * 100)}%`;
+    }
+
+    function adjustMobileZoom(delta) {
+      viewerScale = Math.max(0.75, Math.min(3.5, viewerScale + delta));
+      applyMobileViewerZoom();
+    }
+
+    function resetMobileZoom() {
+      viewerScale = 1.0;
+      applyMobileViewerZoom();
+    }
+
+    // Pinch-to-Zoom & Double-Tap cho trình xem ảnh trên điện thoại
+    (function setupViewerTouchZoom() {
+      const wrap = document.getElementById("viewerImageWrap");
+      if (!wrap) return;
+      wrap.addEventListener("touchstart", (e) => {
+        if (e.touches.length === 2) {
+          pinchStartDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          pinchStartScale = viewerScale;
+        } else if (e.touches.length === 1) {
+          const now = Date.now();
+          if (now - lastTapTime < 280) {
+            viewerScale = viewerScale > 1.2 ? 1.0 : 2.2;
+            applyMobileViewerZoom();
+          }
+          lastTapTime = now;
+        }
+      }, { passive: true });
+      wrap.addEventListener("touchmove", (e) => {
+        if (e.touches.length === 2 && pinchStartDist > 0) {
+          const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          viewerScale = Math.max(0.75, Math.min(3.5, pinchStartScale * (dist / pinchStartDist)));
+          applyMobileViewerZoom();
+        }
+      }, { passive: true });
+    })();
+
     function openImageViewer(subId, title) {
+      resetMobileZoom();
       document.getElementById("viewerTitle").innerText = title;
       document.getElementById("viewerSubtitle").innerText = `Mã bài: ${subId}`;
       const img = document.getElementById("viewerImage");
@@ -1740,12 +2345,12 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
 
     async function selectExamMobile(examId) {
       try {
-        const res = await fetch(`/api/switch-exam/${examId}`, { method: "POST" });
-        if (res.ok) {
-          await refreshSessionData();
-          renderExamsList();
-          showNotificationToast("Đã chuyển sang đợt thi đã chọn.", false);
-        }
+        activeExamId = examId;
+        localStorage.setItem("omr_mobile_exam_id", examId);
+        await fetch(`/api/switch-exam/${examId}`, { method: "POST" });
+        await refreshSessionData();
+        renderExamsList();
+        showNotificationToast("Đã chuyển sang đợt thi đã chọn.", false);
       } catch (e) {
         showNotificationToast("Lỗi chuyển đợt thi: " + e.message, true);
       }
@@ -1778,6 +2383,11 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
           })
         });
         if (res.ok) {
+          const created = await res.json();
+          if (created.active_exam_id) {
+            activeExamId = created.active_exam_id;
+            localStorage.setItem("omr_mobile_exam_id", activeExamId);
+          }
           toggleCreateExamForm();
           await refreshSessionData();
           renderExamsList();
@@ -1794,6 +2404,7 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
 
       const fd = new FormData();
       fd.append("file", file);
+      if (activeExamId) fd.append("exam_id", activeExamId);
 
       try {
         const res = await fetch("/api/upload-answer-key", { method: "POST", body: fd });
@@ -1846,7 +2457,7 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
         const res = await fetch("/api/smart-paste-answer-key", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: text, default_made: defaultMade })
+          body: JSON.stringify({ text: text, default_made: defaultMade, exam_id: activeExamId || null })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Lỗi xử lý đáp án");
@@ -1890,11 +2501,12 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
         btn.innerHTML = `<span>⏳ Đang tạo bảng điểm Excel...</span>`;
       }
 
+      const qs = activeExamId ? `?exam_id=${encodeURIComponent(activeExamId)}` : "";
+      const exportUrl = `/api/export-excel${qs}`;
       try {
-        const res = await fetch("/api/export-excel");
+        const res = await fetch(exportUrl);
         if (!res.ok) {
-          // Fallback điều hướng trực tiếp
-          window.location.href = "/api/export-excel";
+          window.location.href = exportUrl;
           return;
         }
 
@@ -1958,11 +2570,12 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
         btn.innerHTML = `<span>⏳ Đang ghép PDF ${subs.length} bài...</span>`;
       }
 
+      const qs = activeExamId ? `?exam_id=${encodeURIComponent(activeExamId)}` : "";
+      const exportUrl = `/api/export-pdf${qs}`;
       try {
-        const res = await fetch("/api/export-pdf");
+        const res = await fetch(exportUrl);
         if (!res.ok) {
-          // Fallback điều hướng trực tiếp
-          window.location.href = "/api/export-pdf";
+          window.location.href = exportUrl;
           return;
         }
 

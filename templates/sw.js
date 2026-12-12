@@ -1,5 +1,5 @@
-// Service Worker cho OMR Mobile PWA (v14 - Stabilized Homography & Smart Paste)
-const CACHE_NAME = 'omr-pwa-v14';
+// Service Worker cho OMR Mobile PWA (v15 - Offline Queue & Multi-Session)
+const CACHE_NAME = 'omr-pwa-v15';
 const ASSETS_TO_CACHE = [
   '/scanner',
   '/manifest.json',

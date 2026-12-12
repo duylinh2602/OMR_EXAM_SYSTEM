@@ -11,13 +11,25 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import re
+import unicodedata
 import numpy as np
 
 
 class VisualStamper:
-    COLOR_GREEN = (0, 180, 0)     # Xanh lá (Học sinh làm ĐÚNG)
-    COLOR_RED = (0, 0, 220)       # Đỏ (Học sinh làm SAI / Tô đúp)
-    COLOR_YELLOW = (0, 190, 245)  # Vàng hổ phách (BỎ TRỐNG)
+    COLOR_GREEN = (0, 180, 0)      # Xanh lá (Học sinh làm ĐÚNG)
+    COLOR_RED = (0, 0, 220)        # Đỏ (Học sinh làm SAI / Tô đúp)
+    COLOR_YELLOW = (0, 190, 245)   # Vàng hổ phách (BỎ TRỐNG)
+    COLOR_ORANGE = (0, 140, 255)   # Cam đậm (NGHI NGỜ / TÔ MỜ)
+    COLOR_NAVY = (120, 45, 20)     # Xanh navy (Thông tin hành chính)
+
+    @staticmethod
+    def _ascii_safe(text: str) -> str:
+        """Chuyển chuỗi tiếng Việt có dấu sang ASCII an toàn cho cv2.putText."""
+        if not text:
+            return ""
+        s = str(text).replace("Đ", "D").replace("đ", "d")
+        nfkd = unicodedata.normalize("NFKD", s)
+        return nfkd.encode("ASCII", "ignore").decode("ASCII")
 
     @staticmethod
     def _draw_centered_text(img: np.ndarray, text: str, cx: int, cy: int, font: int, scale: float, color: tuple, thickness: int):
@@ -25,6 +37,91 @@ class VisualStamper:
         tx = int(round(cx - tw / 2.0))
         ty = int(round(cy + th / 2.0))
         cv2.putText(img, text, (tx, ty), font, scale, color, thickness, cv2.LINE_AA)
+
+    @staticmethod
+    def _draw_rounded_rect(img: np.ndarray, pt1: Tuple[int, int], pt2: Tuple[int, int], radius: int, color: tuple, thickness: int = -1):
+        """Vẽ hình chữ nhật bo góc mượt bằng OpenCV."""
+        x1, y1 = pt1
+        x2, y2 = pt2
+        r = max(1, min(radius, (x2 - x1) // 2, (y2 - y1) // 2))
+        if thickness < 0:
+            cv2.rectangle(img, (x1 + r, y1), (x2 - r, y2), color, -1)
+            cv2.rectangle(img, (x1, y1 + r), (x2, y2 - r), color, -1)
+            for cx, cy in [(x1 + r, y1 + r), (x2 - r, y1 + r), (x1 + r, y2 - r), (x2 - r, y2 - r)]:
+                cv2.circle(img, (cx, cy), r, color, -1, cv2.LINE_AA)
+        else:
+            cv2.line(img, (x1 + r, y1), (x2 - r, y1), color, thickness, cv2.LINE_AA)
+            cv2.line(img, (x1 + r, y2), (x2 - r, y2), color, thickness, cv2.LINE_AA)
+            cv2.line(img, (x1, y1 + r), (x1, y2 - r), color, thickness, cv2.LINE_AA)
+            cv2.line(img, (x2, y1 + r), (x2, y2 - r), color, thickness, cv2.LINE_AA)
+            cv2.ellipse(img, (x1 + r, y1 + r), (r, r), 180, 0, 90, color, thickness, cv2.LINE_AA)
+            cv2.ellipse(img, (x2 - r, y1 + r), (r, r), 270, 0, 90, color, thickness, cv2.LINE_AA)
+            cv2.ellipse(img, (x2 - r, y2 - r), (r, r), 0, 0, 90, color, thickness, cv2.LINE_AA)
+            cv2.ellipse(img, (x1 + r, y2 - r), (r, r), 90, 0, 90, color, thickness, cv2.LINE_AA)
+
+    @classmethod
+    def _draw_pill_label(
+        cls,
+        img: np.ndarray,
+        text: str,
+        cx: int,
+        cy: int,
+        font: int,
+        scale: float,
+        text_color: tuple,
+        bg_color: tuple = (255, 255, 255),
+        border_color: Optional[tuple] = None,
+        thickness: int = 2,
+        pad_x: int = 6,
+        pad_y: int = 4
+    ):
+        """Vẽ nhãn chữ có hộp nền trắng và viền màu giúp nổi bật, không đè chữ in sẵn."""
+        (tw, th), baseline = cv2.getTextSize(text, font, scale, thickness)
+        h_img, w_img = img.shape[:2]
+        x1 = max(0, int(round(cx - tw / 2.0 - pad_x)))
+        y1 = max(0, int(round(cy - th / 2.0 - pad_y)))
+        x2 = min(w_img - 1, int(round(cx + tw / 2.0 + pad_x)))
+        y2 = min(h_img - 1, int(round(cy + th / 2.0 + pad_y + baseline // 2)))
+        if x2 > x1 and y2 > y1:
+            cv2.rectangle(img, (x1, y1), (x2, y2), bg_color, -1)
+            cv2.rectangle(img, (x1, y1), (x2, y2), border_color or text_color, 1, cv2.LINE_AA)
+        tx = int(round(cx - tw / 2.0))
+        ty = int(round(cy + th / 2.0))
+        cv2.putText(img, text, (tx, ty), font, scale, text_color, thickness, cv2.LINE_AA)
+
+    @staticmethod
+    def _expected_p3_slots(exp_v: float) -> Tuple[bool, Optional[int], List[Tuple[int, str]]]:
+        """
+        Quy đổi đáp án Phần III thành vị trí cột (0..3) theo chuẩn Bộ GD&ĐT 2025:
+        Mỗi cột tối đa 1 ký tự ('-', ',', hoặc chữ số). Nếu vượt quá 4 ký tự thì fallback kiểu truyền thống.
+        Trả về: (has_minus, comma_pos_1based, [(col_idx, digit_char), ...])
+        """
+        if abs(exp_v - round(exp_v)) < 1e-6:
+            exp_str = str(int(round(exp_v)))
+        else:
+            exp_str = f"{exp_v:.4f}".rstrip("0").rstrip(".")
+
+        if len(exp_str) <= 4:
+            has_minus = False
+            comma_pos = None
+            digit_slots: List[Tuple[int, str]] = []
+            for c_i, ch in enumerate(exp_str):
+                if ch == "-":
+                    has_minus = True
+                elif ch == ".":
+                    if c_i in (1, 2):
+                        comma_pos = c_i
+                elif ch.isdigit():
+                    digit_slots.append((c_i, ch))
+            return has_minus, comma_pos, digit_slots
+
+        has_minus = exp_v < 0
+        val_part = exp_str.lstrip("-")
+        dot_idx = val_part.find(".")
+        comma_pos = dot_idx if dot_idx in (1, 2) else None
+        clean_digits = val_part.replace(".", "")[:4]
+        digit_slots = [(c_i, ch) for c_i, ch in enumerate(clean_digits) if ch.isdigit()]
+        return has_minus, comma_pos, digit_slots
 
     @classmethod
     def _highlight_bubble(cls, canvas: np.ndarray, center: Tuple[int, int], color: tuple, radius: int = 13, alpha: float = 0.35):
@@ -55,14 +152,31 @@ class VisualStamper:
         p3_coords: List[Dict[str, Any]],
         key_dict: Dict[str, Any],
         sbd_columns: Optional[List[Dict[str, Any]]] = None,
-        made_columns: Optional[List[Dict[str, Any]]] = None
+        made_columns: Optional[List[Dict[str, Any]]] = None,
+        config: Optional[Dict[str, Any]] = None,
+        student_name: str = ""
     ) -> np.ndarray:
         canvas = aligned_bgr.copy()
         sc = submission.get("scores", {"total": 0.0, "p1": 0.0, "p2": 0.0, "p3": 0.0})
+        cfg = config or {}
+        pts_p3 = float(cfg.get("pts_p3", 0.25))
+        raw_p2_rule = cfg.get("pts_p2_rule", {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0})
+        if isinstance(raw_p2_rule, str):
+            parts = [float(p.strip()) for p in raw_p2_rule.split(",") if p.strip()]
+            p2_rule = {0: 0.0, 1: parts[0], 2: parts[1], 3: parts[2], 4: parts[3]} if len(parts) == 4 else {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}
+        elif isinstance(raw_p2_rule, dict):
+            p2_rule = {int(k): float(v) for k, v in raw_p2_rule.items()}
+        else:
+            p2_rule = {0: 0.0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0}
+
         details = submission.get("details", {})
+        anomalies = submission.get("anomalies", [])
+        status_str = submission.get("status", "GRADED")
         exam_code = str(submission.get("exam_code", "")).strip().zfill(4)
         raw_exam_code = str(submission.get("raw_exam_code", exam_code)).strip()
         sbd_str = str(submission.get("sbd", "????????")).strip()
+        if not student_name:
+            student_name = str(submission.get("student_name", "")).strip()
 
         RADIUS = 13
 
@@ -80,16 +194,92 @@ class VisualStamper:
                 except ValueError:
                     pass
 
-        # 1. ĐÓNG KHUNG ĐIỂM
-        box_tl, box_br = (65, 185), (410, 440)
-        cv2.rectangle(canvas, box_tl, box_br, (255, 255, 255), -1)
-        cv2.rectangle(canvas, box_tl, box_br, cls.COLOR_RED, 3)
+        # Tập hợp các câu/ý đang bị cờ nghi ngờ (UNCERTAIN) để khoanh vòng Cam
+        p1_uncertain_qs = set()
+        p2_uncertain_keys = set()
+        for a in anomalies:
+            atype = a.get("type", "")
+            amsg = a.get("msg", "")
+            if atype == "P1_UNCERTAIN":
+                m = re.search(r"Câu\s+(\d+)", amsg)
+                if m:
+                    p1_uncertain_qs.add(int(m.group(1)))
+            elif atype == "P2_UNCERTAIN":
+                m = re.search(r"Câu\s+(\d+)([a-d])", amsg)
+                if m:
+                    p2_uncertain_keys.add((int(m.group(1)), m.group(2).lower()))
 
-        cv2.putText(canvas, f"DIEM: {sc.get('total', 0.0):.2f} / 10", (85, 245), cv2.FONT_HERSHEY_DUPLEX, 1.15, cls.COLOR_RED, 3, cv2.LINE_AA)
-        cv2.putText(canvas, f"P.I   : {sc.get('p1', 0.0):.2f} d", (85, 295), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 0, 180), 2, cv2.LINE_AA)
-        cv2.putText(canvas, f"P.II  : {sc.get('p2', 0.0):.2f} d", (85, 345), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 0, 180), 2, cv2.LINE_AA)
-        cv2.putText(canvas, f"P.III : {sc.get('p3', 0.0):.2f} d", (85, 395), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 0, 180), 2, cv2.LINE_AA)
-        cv2.putText(canvas, f"Ma de: {exam_code}", (260, 295), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 100, 0), 2, cv2.LINE_AA)
+        # Thống kê số câu đúng từng phần để hiển thị vào khung điểm
+        p1_ok = sum(1 for q, ans in p1_keys.items() if p1_stu.get(q) == ans)
+        p2_ok = 0
+        p2_total_sub = 0
+        for q, smap in p2_keys.items():
+            for sk, tf in smap.items():
+                p2_total_sub += 1
+                if p2_stu.get(q, {}).get(sk) == tf and p2_stu.get(q, {}).get(sk) in ("Đ", "S"):
+                    p2_ok += 1
+        p3_ok = 0
+        for q, ev in p3_keys.items():
+            sv_item = p3_stu.get(q)
+            sv_val = None
+            if isinstance(sv_item, dict) and sv_item.get("is_valid") and sv_item.get("normalized_value") is not None:
+                sv_val = float(sv_item["normalized_value"])
+            elif isinstance(sv_item, (int, float)):
+                sv_val = float(sv_item)
+            if sv_val is not None and abs(sv_val - ev) <= 1e-4:
+                p3_ok += 1
+
+        # 1. THẺ KẾT QUẢ CHẤM HIỆN ĐẠI Ở GÓC TRỐNG TRÊN-TRÁI (KHÔNG ĐÈ Ô GIÁM THỊ KÝ)
+        box_tl, box_br = (105, 14), (440, 168)
+        x1, y1 = box_tl
+        x2, y2 = box_br
+        is_review = (status_str == "NEEDS_REVIEW")
+        header_bg = (15, 115, 217) if is_review else (110, 48, 30)  # Cam đậm / Indigo đậm (BGR)
+        sbd_disp = cls._ascii_safe(sbd_str)
+        code_disp = cls._ascii_safe(exam_code)
+
+        # Bóng đổ nhẹ trên ROI cục bộ
+        sh_x1, sh_y1, sh_x2, sh_y2 = x1 + 3, y1 + 3, x2 + 3, y2 + 3
+        if sh_x2 < canvas.shape[1] and sh_y2 < canvas.shape[0]:
+            roi_sh = canvas[sh_y1:sh_y2 + 1, sh_x1:sh_x2 + 1]
+            overlay_sh = roi_sh.copy()
+            cls._draw_rounded_rect(overlay_sh, (0, 0), (sh_x2 - sh_x1, sh_y2 - sh_y1), 10, (30, 35, 45), -1)
+            cv2.addWeighted(overlay_sh, 0.12, roi_sh, 0.88, 0, roi_sh)
+
+        # Thân thẻ trắng bo góc
+        cls._draw_rounded_rect(canvas, box_tl, box_br, 10, (255, 255, 255), -1)
+        # Thanh Header thẻ bo 2 góc trên
+        cls._draw_rounded_rect(canvas, (x1, y1), (x2, y1 + 34), 10, header_bg, -1)
+        cv2.rectangle(canvas, (x1, y1 + 20), (x2, y1 + 34), header_bg, -1)
+        # Viền thẻ mảnh
+        cls._draw_rounded_rect(canvas, box_tl, box_br, 10, (203, 213, 225), 1)
+
+        # Chữ trên Header thẻ
+        hdr_title = f"DOI SOAT ({len(anomalies)} co)" if is_review else "KET QUA CHAM"
+        cv2.putText(canvas, hdr_title, (x1 + 11, y1 + 23), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
+        de_txt = f"De: {code_disp}"
+        (de_w, _), _ = cv2.getTextSize(de_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.46, 1)
+        cv2.putText(canvas, de_txt, (x2 - de_w - 11, y1 + 23), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (180, 235, 255), 1, cv2.LINE_AA)
+
+        # Cột trái: Điểm tổng nổi bật
+        cls._draw_centered_text(canvas, f"{sc.get('total', 0.0):.2f}", 171, 90, cv2.FONT_HERSHEY_DUPLEX, 1.05, (38, 38, 210), 2)
+        cls._draw_centered_text(canvas, "/ 10 diem", 171, 122, cv2.FONT_HERSHEY_SIMPLEX, 0.43, (120, 125, 135), 1)
+
+        # Đường phân cách dọc mảnh
+        cv2.line(canvas, (238, y1 + 42), (238, y1 + 122), (226, 232, 240), 1, cv2.LINE_AA)
+
+        # Cột phải: Điểm thành phần
+        cv2.putText(canvas, f"P.I  : {sc.get('p1', 0.0):.2f}d ({p1_ok}/{len(p1_keys)})", (246, y1 + 58), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (75, 45, 30), 1, cv2.LINE_AA)
+        cv2.putText(canvas, f"P.II : {sc.get('p2', 0.0):.2f}d ({p2_ok}/{p2_total_sub}y)", (246, y1 + 84), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (75, 45, 30), 1, cv2.LINE_AA)
+        cv2.putText(canvas, f"P.III: {sc.get('p3', 0.0):.2f}d ({p3_ok}/{len(p3_keys)})", (246, y1 + 110), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (75, 45, 30), 1, cv2.LINE_AA)
+
+        # Chân thẻ: Tên học sinh hoặc SBD
+        cv2.line(canvas, (x1 + 8, y1 + 127), (x2 - 8, y1 + 127), (226, 232, 240), 1, cv2.LINE_AA)
+        if student_name:
+            name_disp = cls._ascii_safe(student_name)[:26]
+            cv2.putText(canvas, f"HS: {name_disp}", (x1 + 11, y1 + 146), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (35, 110, 35), 1, cv2.LINE_AA)
+        else:
+            cv2.putText(canvas, f"SBD: {sbd_disp}", (x1 + 11, y1 + 146), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (70, 75, 85), 1, cv2.LINE_AA)
 
         # 2. CHẤM SỐ BÁO DANH
         if sbd_columns:
@@ -142,8 +332,12 @@ class VisualStamper:
 
             if not stu_ans or stu_ans == "":
                 cls._highlight_bubble(canvas, (cx, cy), cls.COLOR_YELLOW, RADIUS)
+                if q_num in p1_uncertain_qs:
+                    cv2.circle(canvas, (cx, cy), RADIUS + 4, cls.COLOR_ORANGE, 2, cv2.LINE_AA)
             elif stu_ans == correct_ans:
                 cls._highlight_bubble(canvas, (cx, cy), cls.COLOR_GREEN, RADIUS)
+                if q_num in p1_uncertain_qs:
+                    cv2.circle(canvas, (cx, cy), RADIUS + 4, cls.COLOR_ORANGE, 2, cv2.LINE_AA)
             elif stu_ans == "MULTIPLE":
                 # TÔ ĐÚP: Học sinh tô 2 ô trở lên -> Bị phạt 0 ĐIỂM câu này!
                 # Khoanh ĐỎ vào các ô học sinh đã tô vi phạm
@@ -167,9 +361,11 @@ class VisualStamper:
                 if stu_ans in q_item["choices"]:
                     wx, wy = map(int, map(round, q_item["choices"][stu_ans]))
                     cls._highlight_bubble(canvas, (wx, wy), cls.COLOR_RED, RADIUS)
+                    if q_num in p1_uncertain_qs:
+                        cv2.circle(canvas, (wx, wy), RADIUS + 4, cls.COLOR_ORANGE, 2, cv2.LINE_AA)
                 cls._highlight_bubble(canvas, (cx, cy), cls.COLOR_GREEN, RADIUS)
 
-        # 5. CHẤM PHẦN II (ĐÚNG/SAI): ĐÚNG = XANH | SAI = ĐỎ | KHÔNG TÔ = VÀNG
+        # 5. CHẤM PHẦN II (ĐÚNG/SAI): ĐÚNG = XANH | SAI = ĐỎ | KHÔNG TÔ = VÀNG | NGHI NGỜ = CAM
         for q_item in p2_coords:
             q_num = int(q_item["question"])
             if q_num not in p2_keys:
@@ -177,6 +373,7 @@ class VisualStamper:
 
             sub_map = p2_keys[q_num]
             stu_sub_map = p2_stu.get(q_num, {})
+            correct_sub_cnt = 0
 
             for rk in ["a", "b", "c", "d"]:
                 if rk not in sub_map:
@@ -189,14 +386,22 @@ class VisualStamper:
 
                 correct_pos = (tx, ty) if exp_tf == "Đ" else (fx, fy)
                 wrong_pos = (fx, fy) if exp_tf == "Đ" else (tx, ty)
+                is_sub_uncertain = (q_num, rk) in p2_uncertain_keys
 
                 if not stu_tf or stu_tf == "":
                     cls._highlight_bubble(canvas, correct_pos, cls.COLOR_YELLOW, RADIUS)
+                    if is_sub_uncertain:
+                        cv2.circle(canvas, correct_pos, RADIUS + 4, cls.COLOR_ORANGE, 2, cv2.LINE_AA)
                 elif stu_tf == exp_tf:
+                    correct_sub_cnt += 1
                     cls._highlight_bubble(canvas, correct_pos, cls.COLOR_GREEN, RADIUS)
+                    if is_sub_uncertain:
+                        cv2.circle(canvas, correct_pos, RADIUS + 4, cls.COLOR_ORANGE, 2, cv2.LINE_AA)
                 else:
                     if stu_tf in ["Đ", "S"]:
                         cls._highlight_bubble(canvas, wrong_pos, cls.COLOR_RED, RADIUS)
+                        if is_sub_uncertain:
+                            cv2.circle(canvas, wrong_pos, RADIUS + 4, cls.COLOR_ORANGE, 2, cv2.LINE_AA)
                     elif stu_tf == "ĐS":
                         cls._highlight_bubble(canvas, (tx, ty), cls.COLOR_RED, RADIUS)
                         cls._highlight_bubble(canvas, (fx, fy), cls.COLOR_RED, RADIUS)
@@ -249,81 +454,80 @@ class VisualStamper:
             is_correct = (is_valid and stu_v is not None and abs(stu_v - exp_v) <= 1e-4)
             is_blank = (not raw_str or raw_str.replace("_", "").strip() == "") and not is_correct
 
-            col_xs = [q_item["digits"]["0"][c][0] for c in range(4)]
-            box_cx = int(round(np.mean(col_xs)))
-            score_y = int(round(q_item["sign"][1])) - 40
+            has_exp_minus, exp_comma_pos, exp_digit_slots = cls._expected_p3_slots(exp_v)
 
-            if abs(exp_v - round(exp_v)) < 1e-6:
-                exp_str = str(int(round(exp_v)))
-            else:
-                exp_str = f"{exp_v:.4f}".rstrip('0').rstrip('.')
-
-            has_exp_minus = exp_v < 0
-            val_part = exp_str.lstrip("-")
-            comma_idx = val_part.find(".") if "." in val_part else -1
-            clean_digits = val_part.replace(".", "")
+            def _highlight_expected_p3(color):
+                if has_exp_minus:
+                    sx, sy = map(int, map(round, q_item["sign"]))
+                    cls._highlight_bubble(canvas, (sx, sy), color, RADIUS)
+                if exp_comma_pos in [1, 2] and exp_comma_pos <= len(q_item["comma_positions"]):
+                    cpos = q_item["comma_positions"][exp_comma_pos - 1]
+                    cls._highlight_bubble(canvas, (int(cpos[0]), int(cpos[1])), color, RADIUS)
+                for c_i, d_char in exp_digit_slots:
+                    if 0 <= c_i < 4 and d_char in q_item["digits"]:
+                        pos = q_item["digits"][d_char][c_i]
+                        cls._highlight_bubble(canvas, (int(pos[0]), int(pos[1])), color, RADIUS)
 
             if is_correct:
-                cls._draw_centered_text(canvas, "+0.25d", box_cx, score_y, cv2.FONT_HERSHEY_DUPLEX, 0.65, cls.COLOR_GREEN, 2)
-                if has_exp_minus:
-                    sx, sy = map(int, map(round, q_item["sign"]))
-                    cls._highlight_bubble(canvas, (sx, sy), cls.COLOR_GREEN, RADIUS)
-                if comma_idx in [1, 2]:
-                    cpos = q_item["comma_positions"][comma_idx - 1]
-                    cls._highlight_bubble(canvas, (int(cpos[0]), int(cpos[1])), cls.COLOR_GREEN, RADIUS)
-                for c_i in range(min(4, len(clean_digits))):
-                    d_char = clean_digits[c_i]
-                    if d_char in q_item["digits"]:
-                        pos = q_item["digits"][d_char][c_i]
-                        cls._highlight_bubble(canvas, (int(pos[0]), int(pos[1])), cls.COLOR_GREEN, RADIUS)
+                _highlight_expected_p3(cls.COLOR_GREEN)
 
             elif is_blank:
-                cls._draw_centered_text(canvas, f"0d [DA: {exp_str}]", box_cx, score_y, cv2.FONT_HERSHEY_DUPLEX, 0.50, cls.COLOR_YELLOW, 2)
-                if has_exp_minus:
-                    sx, sy = map(int, map(round, q_item["sign"]))
-                    cls._highlight_bubble(canvas, (sx, sy), cls.COLOR_YELLOW, RADIUS)
-                if comma_idx in [1, 2]:
-                    cpos = q_item["comma_positions"][comma_idx - 1]
-                    cls._highlight_bubble(canvas, (int(cpos[0]), int(cpos[1])), cls.COLOR_YELLOW, RADIUS)
-                for c_i in range(min(4, len(clean_digits))):
-                    d_char = clean_digits[c_i]
-                    if d_char in q_item["digits"]:
-                        pos = q_item["digits"][d_char][c_i]
-                        cls._highlight_bubble(canvas, (int(pos[0]), int(pos[1])), cls.COLOR_YELLOW, RADIUS)
+                _highlight_expected_p3(cls.COLOR_YELLOW)
 
             else:
-                doc_str = raw_str if raw_str else "Trống"
-                cls._draw_centered_text(canvas, f"0d [Doc: {doc_str}]", box_cx, score_y, cv2.FONT_HERSHEY_DUPLEX, 0.50, cls.COLOR_RED, 2)
+                stu_has_minus = bool(stu_item.get("has_minus", raw_str.startswith("-"))) if isinstance(stu_item, dict) else (isinstance(stu_item, (int, float)) and float(stu_item) < 0)
+                stu_comma_hits = stu_item.get("comma_hits", []) if isinstance(stu_item, dict) else []
+                if stu_has_minus:
+                    sx, sy = map(int, map(round, q_item["sign"]))
+                    cls._highlight_bubble(canvas, (sx, sy), cls.COLOR_RED, RADIUS)
+                for c_idx in stu_comma_hits:
+                    if 1 <= int(c_idx) <= len(q_item["comma_positions"]):
+                        cpos = q_item["comma_positions"][int(c_idx) - 1]
+                        cls._highlight_bubble(canvas, (int(cpos[0]), int(cpos[1])), cls.COLOR_RED, RADIUS)
                 for c_i, hits in enumerate(stu_digits_list):
                     for d_char in hits:
                         if d_char in q_item["digits"]:
                             pos = q_item["digits"][d_char][c_i]
                             cls._highlight_bubble(canvas, (int(pos[0]), int(pos[1])), cls.COLOR_RED, RADIUS)
-                if has_exp_minus:
-                    sx, sy = map(int, map(round, q_item["sign"]))
-                    cls._highlight_bubble(canvas, (sx, sy), cls.COLOR_GREEN, RADIUS)
-                if comma_idx in [1, 2]:
-                    cpos = q_item["comma_positions"][comma_idx - 1]
-                    cls._highlight_bubble(canvas, (int(cpos[0]), int(cpos[1])), cls.COLOR_GREEN, RADIUS)
-                for c_i in range(min(4, len(clean_digits))):
-                    d_char = clean_digits[c_i]
-                    if d_char in q_item["digits"]:
-                        pos = q_item["digits"][d_char][c_i]
-                        cls._highlight_bubble(canvas, (int(pos[0]), int(pos[1])), cls.COLOR_GREEN, RADIUS)
+                _highlight_expected_p3(cls.COLOR_GREEN)
+
+        # 7. THANH CHÚ THÍCH MÀU SẮC Ở CHÂN PHIẾU (LEGEND BAR)
+        cv2.rectangle(canvas, (120, 2472), (1650, 2514), (255, 255, 255), -1)
+        cv2.rectangle(canvas, (120, 2472), (1650, 2514), (190, 195, 205), 1)
+        legend_items = [
+            (170, cls.COLOR_GREEN, "Xanh: Dung / Dap an"),
+            (540, cls.COLOR_RED, "Do: Sai / To dup"),
+            (890, cls.COLOR_YELLOW, "Vang: Bo trong"),
+            (1230, cls.COLOR_ORANGE, "Cam: Nghi ngo (To mo)")
+        ]
+        for lx, lcolor, ltext in legend_items:
+            cv2.circle(canvas, (lx, 2493), 10, lcolor, -1, cv2.LINE_AA)
+            cv2.circle(canvas, (lx, 2493), 10, (60, 60, 60), 1, cv2.LINE_AA)
+            cv2.putText(canvas, ltext, (lx + 20, 2500), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (40, 45, 55), 2, cv2.LINE_AA)
 
         return canvas
 
     @staticmethod
     def export_all_to_pdf(graded_bgr_list: List[np.ndarray], output_pdf_path: Path):
-        """Hàm dự phòng xuất PDF - Tuyệt đối không dùng ký tự Unicode lạ để tránh charmap crash."""
-        from PIL import Image
+        """Hàm dự phòng xuất PDF bằng PyMuPDF - không phụ thuộc Pillow."""
+        import pymupdf
 
-        pil_images = []
-        for bgr in graded_bgr_list:
-            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            pil_images.append(Image.fromarray(rgb))
+        if not graded_bgr_list:
+            return
 
-        if pil_images:
-            output_pdf_path.parent.mkdir(exist_ok=True, parents=True)
-            pil_images[0].save(output_pdf_path, save_all=True, append_images=pil_images[1:], resolution=200.0)
-            print(f"[OK] Da xuat thanh cong tep PDF: {output_pdf_path.name}")
+        doc = pymupdf.open()
+        try:
+            for bgr in graded_bgr_list:
+                h, w = bgr.shape[:2]
+                ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
+                if not ok:
+                    continue
+                page = doc.new_page(width=w, height=h)
+                page.insert_image(pymupdf.Rect(0, 0, w, h), stream=buf.tobytes())
+
+            if len(doc) > 0:
+                output_pdf_path.parent.mkdir(exist_ok=True, parents=True)
+                doc.save(str(output_pdf_path), deflate=True)
+                print(f"[OK] Da xuat thanh cong tep PDF: {output_pdf_path.name}")
+        finally:
+            doc.close()

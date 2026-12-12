@@ -102,6 +102,16 @@ def find_available_port(default_port: int = 8000) -> int:
         s.bind(("", 0))
         return s.getsockname()[1]
 
+
+def get_local_lan_ip() -> str:
+    """Lấy địa chỉ IP LAN thực tế để điện thoại truy cập cùng mạng Wi-Fi (không hard-code)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except Exception:
+        return "127.0.0.1"
+
 class ServerWorker(threading.Thread):
     def __init__(self, host="0.0.0.0", port=8000):
         super().__init__(daemon=True)
@@ -136,6 +146,11 @@ def main():
         if check_port_open("127.0.0.1", port):
             break
         time.sleep(0.1)
+
+    lan_ip = get_local_lan_ip()
+    print("[*] Hệ thống OMR đã sẵn sàng:")
+    print(f"    - Máy tính : http://127.0.0.1:{port}")
+    print(f"    - Điện thoại (cùng Wi-Fi): http://{lan_ip}:{port}/scanner")
 
     window = webview.create_window(
         title="HỆ THỐNG QUẢN LÝ VÀ CHẤM THI OMR 2026",
