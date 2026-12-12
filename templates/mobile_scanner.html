@@ -745,8 +745,14 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
       } else {
         stopOpticalLoop();
         stopCamera();
-        if (tabId === "tabResults") renderSubmissionsList();
-        if (tabId === "tabExam") renderExamsList();
+        if (tabId === "tabResults") {
+          renderSubmissionsList();
+          refreshSessionData();
+        }
+        if (tabId === "tabExam") {
+          renderExamsList();
+          refreshSessionData();
+        }
       }
     }
 
@@ -947,6 +953,9 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
           statusBadge.innerText = "Chưa có đáp án";
           statusBadge.className = "px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-800";
         }
+
+        renderSubmissionsList();
+        renderExamsList();
 
       } catch (err) {
         clearTimeout(timeoutId);
@@ -1884,14 +1893,23 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
             }
             showResultToast(sub);
 
-            // 3. Cập nhật nhanh số đếm (+1 bài) ngay lập tức không đợi tải lại session
+            // 3. Cập nhật tức thì danh sách & bộ đếm bài thi ngay trong bộ nhớ
+            if (!Array.isArray(sessionData.submissions)) sessionData.submissions = [];
+            const existIdx = sessionData.submissions.findIndex(s => s.submission_id === sub.submission_id);
+            if (existIdx >= 0) {
+              sessionData.submissions[existIdx] = sub;
+            } else {
+              sessionData.submissions.push(sub);
+            }
+            renderSubmissionsList();
+
             const badgeEl = document.getElementById("badgeSubCount");
             if (badgeEl) {
-              const nextCount = data.total_submissions_count || ((sessionData.submissions ? sessionData.submissions.length : 0) + 1);
+              const nextCount = data.total_submissions_count || sessionData.submissions.length;
               badgeEl.innerText = `${nextCount} bài`;
             }
 
-            // 4. Đồng bộ lại danh sách ngầm (non-blocking)
+            // 4. Đồng bộ lại danh sách từ server ngầm (non-blocking)
             refreshSessionData().then(() => renderSubmissionsList());
           }
         }

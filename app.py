@@ -963,8 +963,11 @@ async def grade_single_file(
         )
 
     target_exam_id = exam.get("id")
-    for sub_id, target_img, graded_bgr in bg_artifacts:
-        background_tasks.add_task(_save_submission_artifacts_bg, sub_id, target_img, graded_bgr, target_exam_id)
+    if bg_artifacts:
+        def _persist_all():
+            for sub_id, target_img, graded_bgr in bg_artifacts:
+                _save_submission_artifacts_bg(sub_id, target_img, graded_bgr, target_exam_id)
+        await asyncio.to_thread(_persist_all)
 
     return {
         "status": "SUCCESS",
@@ -1176,40 +1179,56 @@ async def get_crop_info(submission_id: str):
 
 @app.get("/api/graded-image/{sub_id}")
 async def get_graded_image(sub_id: str):
-    """Phục vụ ảnh WebP nén nhẹ kết hợp HTTP Cache ETag."""
+    """Phục vụ ảnh bài làm đã chấm (ưu tiên WebP nén nhẹ nếu codec hỗ trợ, fallback an toàn sang JPG/PNG)."""
     webp_path = GRADED_DIR / f"{sub_id}_preview.webp"
     jpg_path = GRADED_DIR / f"{sub_id}_graded.jpg"
     png_path = GRADED_DIR / f"{sub_id}_graded.png"
+    aligned_jpg = UPLOAD_DIR / f"{sub_id}_aligned.jpg"
+    aligned_png = UPLOAD_DIR / f"{sub_id}_aligned.png"
 
     source_path = None
-    for p in [jpg_path, png_path]:
-        if p.exists():
+    for p in [jpg_path, png_path, aligned_jpg, aligned_png]:
+        if p.exists() and p.stat().st_size > 0:
             source_path = p
             break
 
-    if not source_path and not webp_path.exists():
+    if not source_path and not (webp_path.exists() and webp_path.stat().st_size > 0):
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh bài làm đã chấm.")
 
     need_regenerate = False
-    if not webp_path.exists():
+    if not webp_path.exists() or webp_path.stat().st_size == 0:
         need_regenerate = True
     elif source_path and source_path.stat().st_mtime > webp_path.stat().st_mtime:
         need_regenerate = True
 
     if need_regenerate and source_path:
-        bgr = cv2.imread(str(source_path))
-        if bgr is not None:
-            cv2.imwrite(str(webp_path), bgr, [cv2.IMWRITE_WEBP_QUALITY, 80])
+        try:
+            bgr = cv2.imread(str(source_path))
+            if bgr is not None:
+                cv2.imwrite(str(webp_path), bgr, [cv2.IMWRITE_WEBP_QUALITY, 80])
+        except Exception as webp_err:
+            print(f"[!] Không tạo được WebP cho {sub_id}, dùng ảnh gốc {source_path.name}: {webp_err}")
 
-    target_file = webp_path if webp_path.exists() else source_path
-    media_type = "image/webp" if target_file.suffix == ".webp" else "image/jpeg"
+    target_file = (
+        webp_path if (webp_path.exists() and webp_path.stat().st_size > 0)
+        else source_path
+    )
+    if target_file is None or not target_file.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh bài làm đã chấm.")
+
+    ext = target_file.suffix.lower()
+    media_type = (
+        "image/webp" if ext == ".webp"
+        else "image/png" if ext == ".png"
+        else "image/jpeg"
+    )
     last_modified = int(target_file.stat().st_mtime)
 
     return FileResponse(
         target_file,
         media_type=media_type,
         headers={
-            "Cache-Control": "public, max-age=86400",
+            "Cache-Control": "no-cache",
             "ETag": f'"{sub_id}-{last_modified}"'
         }
     )
@@ -1227,7 +1246,7 @@ async def get_image_alias(sub_id: str):
 
 @app.get("/api/download-template")
 async def download_template():
-    tpl_path = Path("output/MAU_DAP_AN_TRAC_NGHIEM_2025.xlsx")
+    tpl_path = DATA_DIR / "MAU_DAP_AN_TRAC_NGHIEM_2025.xlsx"
     exam = get_current_exam()
     info = exam.get("exam_info", {})
 

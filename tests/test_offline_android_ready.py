@@ -35,6 +35,30 @@ class TestOfflineAndroidReady(unittest.IsolatedAsyncioTestCase):
             html = resp.body.decode("utf-8")
             self.assertIn("/static/tailwind.min.css", html)
             self.assertNotIn("cdn.tailwindcss.com", html)
+            if fn is omr_app.serve_mobile_scanner:
+                self.assertIn("renderSubmissionsList();", html)
+
+    async def test_graded_image_falls_back_to_jpg_when_webp_write_fails(self):
+        import cv2
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            graded_dir = tmp_path / "graded"
+            upload_dir = tmp_path / "uploads"
+            graded_dir.mkdir()
+            upload_dir.mkdir()
+
+            sub_id = "sub_webp_fb"
+            jpg_path = graded_dir / f"{sub_id}_graded.jpg"
+            dummy = np.full((120, 90, 3), 230, dtype=np.uint8)
+            cv2.imwrite(str(jpg_path), dummy)
+
+            with mock.patch.object(omr_app, "GRADED_DIR", graded_dir), \
+                 mock.patch.object(omr_app, "UPLOAD_DIR", upload_dir), \
+                 mock.patch.object(cv2, "imwrite", side_effect=RuntimeError("webp unsupported")):
+                resp = await omr_app.get_graded_image(sub_id)
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.media_type, "image/jpeg")
+                self.assertEqual(Path(resp.path), jpg_path)
 
     def test_pdf_export_pillow_fallback_when_fitz_missing(self):
         try:
