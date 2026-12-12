@@ -40,7 +40,10 @@ if sys.platform == "win32":
         pass
 
 import cv2
-import fitz  # PyMuPDF
+try:
+    import fitz  # PyMuPDF
+except ImportError:
+    fitz = None
 import numpy as np
 import openpyxl
 from pydantic import BaseModel
@@ -128,10 +131,11 @@ async def pin_auth_middleware(request: Request, call_next):
             )
     return await call_next(request)
 
-UPLOAD_DIR = Path("output/web_uploads")
-GRADED_DIR = Path("output/graded_sheets")
-DB_FILE = Path("output/exams_db.json")
-DB_FILE_BAK = Path("output/exams_db.json.bak")
+DATA_DIR = Path(os.environ.get("OMR_DATA_DIR", "output"))
+UPLOAD_DIR = DATA_DIR / "web_uploads"
+GRADED_DIR = DATA_DIR / "graded_sheets"
+DB_FILE = DATA_DIR / "exams_db.json"
+DB_FILE_BAK = DATA_DIR / "exams_db.json.bak"
 DB_LOCK = threading.RLock()
 GRADING_SEMAPHORE = asyncio.Semaphore(2)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -451,16 +455,40 @@ pipeline = FullGradingPipeline(exam_data=current_exam.get("exam_data"))
 # 3. ROUTE TÀI NGUYÊN GIAO DIỆN & QUẢN LÝ ĐỢT KIỂM TRA
 # ==============================================================================
 
-def get_template_content(template_name: str) -> str:
-    candidates = [
-        Path("templates") / template_name,
-        Path(sys.executable).resolve().parent / "templates" / template_name if getattr(sys, 'frozen', False) else None,
-        Path(getattr(sys, '_MEIPASS', '')) / "templates" / template_name if getattr(sys, 'frozen', False) else None,
-        Path(sys.executable).resolve().parent / "_internal" / "templates" / template_name if getattr(sys, 'frozen', False) else None,
+def _get_template_roots() -> List[Path]:
+    roots = [
+        Path("templates"),
+        Path(__file__).resolve().parent / "templates",
     ]
-    for p in candidates:
-        if p and p.exists() and p.is_file():
-            return p.read_text(encoding="utf-8")
+    if getattr(sys, "frozen", False):
+        roots.extend([
+            Path(sys.executable).resolve().parent / "templates",
+            Path(getattr(sys, "_MEIPASS", "")) / "templates",
+            Path(sys.executable).resolve().parent / "_internal" / "templates",
+        ])
+    return roots
+
+
+def _resolve_template_asset(rel_path: str, allowed_subdir: Optional[str] = None) -> Optional[Path]:
+    clean_rel = str(rel_path or "").replace("\\", "/").lstrip("/")
+    if not clean_rel or ".." in Path(clean_rel).parts:
+        return None
+    for root in _get_template_roots():
+        base_dir = (root / allowed_subdir).resolve() if allowed_subdir else root.resolve()
+        candidate = (root / clean_rel).resolve()
+        try:
+            candidate.relative_to(base_dir)
+        except ValueError:
+            continue
+        if candidate.exists() and candidate.is_file():
+            return candidate
+    return None
+
+
+def get_template_content(template_name: str) -> str:
+    p = _resolve_template_asset(template_name)
+    if p is not None:
+        return p.read_text(encoding="utf-8")
     return f"<h2>Không tìm thấy tệp giao diện: {template_name}</h2>"
 
 
@@ -495,10 +523,24 @@ async def get_service_worker():
 
 @app.get("/icons/{icon_name}")
 async def get_pwa_icon(icon_name: str):
-    icon_path = Path("templates/icons") / icon_name
-    if not icon_path.exists():
+    icon_path = _resolve_template_asset(f"icons/{icon_name}", allowed_subdir="icons")
+    if not icon_path:
         raise HTTPException(status_code=404, detail="Icon not found")
     return FileResponse(str(icon_path), media_type="image/png")
+
+
+@app.get("/static/{file_path:path}")
+async def get_static_asset(file_path: str):
+    asset_path = _resolve_template_asset(f"static/{file_path}", allowed_subdir="static")
+    if not asset_path:
+        raise HTTPException(status_code=404, detail="Static asset not found")
+    suffix = asset_path.suffix.lower()
+    media_type = (
+        "text/css; charset=utf-8" if suffix == ".css"
+        else "application/javascript; charset=utf-8" if suffix == ".js"
+        else None
+    )
+    return FileResponse(str(asset_path), media_type=media_type)
 
 
 @app.get("/api/health")
@@ -815,6 +857,11 @@ def _grade_uploaded_bytes_sync(
     use_pipeline = active_pipeline or get_pipeline_for_exam(exam)
 
     if filename.lower().endswith(".pdf"):
+        if fitz is None:
+            raise HTTPException(
+                status_code=501,
+                detail="Môi trường di động offline chưa hỗ trợ nhập file PDF. Vui lòng chụp ảnh hoặc chọn ảnh JPG/PNG."
+            )
         try:
             doc = fitz.open(stream=raw_bytes, filetype="pdf")
             try:
@@ -1730,48 +1777,110 @@ def _generate_pdf_sync(exam: Dict[str, Any]) -> Tuple[Path, str]:
 
     # Tối ưu hóa bộ nhớ RAM: Chèn ảnh trực tiếp qua page.insert_image không giải nén ma trận RGB bitmap
     # Tiết kiệm 95% RAM, chống sập OOM trên Render Free Tier và sinh PDF trong ~300ms
-    doc = fitz.open()
-    for sub_id, sub in subs.items():
-        img_path = None
-        for ext in [".jpg", ".png", ".webp"]:
-            p = GRADED_DIR / f"{sub_id}_graded{ext}"
-            if p.exists():
-                img_path = p
-                break
-            p_up = UPLOAD_DIR / f"{sub_id}_aligned{ext}"
-            if p_up.exists():
-                img_path = p_up
-                break
+    if fitz is None:
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            raise HTTPException(status_code=501, detail="Thiếu thư viện xuất PDF (PyMuPDF/Pillow).")
 
-        if img_path and img_path.exists():
-            try:
+        pil_pages: List["Image.Image"] = []
+        for sub_id, sub in subs.items():
+            img_path = None
+            for ext in [".jpg", ".png", ".webp"]:
+                p = GRADED_DIR / f"{sub_id}_graded{ext}"
+                if p.exists():
+                    img_path = p
+                    break
+                p_up = UPLOAD_DIR / f"{sub_id}_aligned{ext}"
+                if p_up.exists():
+                    img_path = p_up
+                    break
+
+            if img_path and img_path.exists():
+                try:
+                    with Image.open(img_path) as im:
+                        pil_pages.append(im.convert("RGB"))
+                except Exception as page_err:
+                    print(f"[!] Bỏ qua ảnh lỗi {img_path.name}: {page_err}")
+            else:
+                blank = Image.new("RGB", (CANONICAL_WIDTH, CANONICAL_HEIGHT), (255, 255, 255))
+                draw = ImageDraw.Draw(blank)
+                sc = sub.get("scores", {})
+                draw.text((100, 200), f"KET QUA BAI THI: {sub.get('file_name', sub_id)}", fill=(0, 0, 0))
+                draw.text((100, 250), f"SBD: {sub.get('sbd', '---')} | Ma de: {sub.get('exam_code', '---')}", fill=(50, 50, 50))
+                draw.text((100, 300), f"TONG DIEM: {sc.get('total', 0.0):.2f} / 10", fill=(200, 0, 0))
+                pil_pages.append(blank)
+
+        if not pil_pages:
+            pil_pages.append(Image.new("RGB", (CANONICAL_WIDTH, CANONICAL_HEIGHT), (255, 255, 255)))
+
+        page_count = len(pil_pages)
+        try:
+            pil_pages[0].save(
+                str(pdf_out),
+                "PDF",
+                resolution=150.0,
+                save_all=True,
+                append_images=pil_pages[1:],
+            )
+        except PermissionError:
+            pdf_out = DB_FILE.parent / f"TAP_PHIEU_DA_CHAM_{int(time.time())}.pdf"
+            pil_pages[0].save(
+                str(pdf_out),
+                "PDF",
+                resolution=150.0,
+                save_all=True,
+                append_images=pil_pages[1:],
+            )
+        finally:
+            for im in pil_pages:
+                try:
+                    im.close()
+                except Exception:
+                    pass
+    else:
+        doc = fitz.open()
+        for sub_id, sub in subs.items():
+            img_path = None
+            for ext in [".jpg", ".png", ".webp"]:
+                p = GRADED_DIR / f"{sub_id}_graded{ext}"
+                if p.exists():
+                    img_path = p
+                    break
+                p_up = UPLOAD_DIR / f"{sub_id}_aligned{ext}"
+                if p_up.exists():
+                    img_path = p_up
+                    break
+
+            if img_path and img_path.exists():
+                try:
+                    page = doc.new_page(width=CANONICAL_WIDTH, height=CANONICAL_HEIGHT)
+                    page.insert_image(fitz.Rect(0, 0, CANONICAL_WIDTH, CANONICAL_HEIGHT), filename=str(img_path))
+                except Exception as page_err:
+                    print(f"[!] Bỏ qua ảnh lỗi {img_path.name}: {page_err}")
+            else:
+                # Fallback nếu tệp ảnh chưa đồng bộ về ổ cứng: Tạo trang tổng hợp thông tin bài chấm
                 page = doc.new_page(width=CANONICAL_WIDTH, height=CANONICAL_HEIGHT)
-                page.insert_image(fitz.Rect(0, 0, CANONICAL_WIDTH, CANONICAL_HEIGHT), filename=str(img_path))
-            except Exception as page_err:
-                print(f"[!] Bỏ qua ảnh lỗi {img_path.name}: {page_err}")
-        else:
-            # Fallback nếu tệp ảnh chưa đồng bộ về ổ cứng: Tạo trang tổng hợp thông tin bài chấm
+                sc = sub.get("scores", {})
+                title_text = f"KET QUA BAI THI: {sub.get('file_name', sub_id)}"
+                sbd_text = f"SBD: {sub.get('sbd', '---')}  |  Ma de: {sub.get('exam_code', '---')}  |  Trang thai: {sub.get('status', 'GRADED')}"
+                score_text = f"TONG DIEM: {sc.get('total', 0.0):.2f} / 10  (P1: {sc.get('p1', 0.0)} d, P2: {sc.get('p2', 0.0)} d, P3: {sc.get('p3', 0.0)} d)"
+                page.insert_text(fitz.Point(100, 200), title_text, fontsize=28, color=(0, 0, 0))
+                page.insert_text(fitz.Point(100, 260), sbd_text, fontsize=20, color=(0.2, 0.2, 0.2))
+                page.insert_text(fitz.Point(100, 320), score_text, fontsize=24, color=(0.8, 0, 0))
+
+        if len(doc) == 0:
             page = doc.new_page(width=CANONICAL_WIDTH, height=CANONICAL_HEIGHT)
-            sc = sub.get("scores", {})
-            title_text = f"KET QUA BAI THI: {sub.get('file_name', sub_id)}"
-            sbd_text = f"SBD: {sub.get('sbd', '---')}  |  Ma de: {sub.get('exam_code', '---')}  |  Trang thai: {sub.get('status', 'GRADED')}"
-            score_text = f"TONG DIEM: {sc.get('total', 0.0):.2f} / 10  (P1: {sc.get('p1', 0.0)} d, P2: {sc.get('p2', 0.0)} d, P3: {sc.get('p3', 0.0)} d)"
-            page.insert_text(fitz.Point(100, 200), title_text, fontsize=28, color=(0, 0, 0))
-            page.insert_text(fitz.Point(100, 260), sbd_text, fontsize=20, color=(0.2, 0.2, 0.2))
-            page.insert_text(fitz.Point(100, 320), score_text, fontsize=24, color=(0.8, 0, 0))
+            page.insert_text(fitz.Point(100, 200), "Chua co bai thi nao trong he thong", fontsize=24)
 
-    if len(doc) == 0:
-        page = doc.new_page(width=CANONICAL_WIDTH, height=CANONICAL_HEIGHT)
-        page.insert_text(fitz.Point(100, 200), "Chua co bai thi nao trong he thong", fontsize=24)
-
-    page_count = len(doc)
-    try:
-        doc.save(str(pdf_out), deflate=True)
-    except PermissionError:
-        pdf_out = DB_FILE.parent / f"TAP_PHIEU_DA_CHAM_{int(time.time())}.pdf"
-        doc.save(str(pdf_out), deflate=True)
-    finally:
-        doc.close()
+        page_count = len(doc)
+        try:
+            doc.save(str(pdf_out), deflate=True)
+        except PermissionError:
+            pdf_out = DB_FILE.parent / f"TAP_PHIEU_DA_CHAM_{int(time.time())}.pdf"
+            doc.save(str(pdf_out), deflate=True)
+        finally:
+            doc.close()
 
     info = exam.get("exam_info", {})
     sub_name = sanitize_ascii_filename(info.get("subject", "MON"))

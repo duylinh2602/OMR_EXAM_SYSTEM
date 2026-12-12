@@ -193,3 +193,11 @@ cloudflared.exe
 project_context.txt
 project_full.md
 project_part2.txt
+
+# Android Studio / Chaquopy generated artifacts
+android_app/.gradle/
+android_app/build/
+android_app/app/build/
+android_app/app/src/main/python/
+android_app/local.properties
+android_app/.idea/

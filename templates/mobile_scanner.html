@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="OMR Chấm Thi">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
 
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/tailwind.min.css">
   <style>
     body {
       touch-action: pan-y;
@@ -2503,6 +2503,18 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
 
       const qs = activeExamId ? `?exam_id=${encodeURIComponent(activeExamId)}` : "";
       const exportUrl = `/api/export-excel${qs}`;
+      if (window.AndroidBridge && typeof window.AndroidBridge.downloadFile === "function") {
+        const info = sessionData.exam_info || {};
+        const subName = (info.subject || "MON").replace(/[^a-zA-Z0-9]/g, "_");
+        const fname = `BANG_DIEM_${subName}_${Date.now()}.xlsx`;
+        window.AndroidBridge.downloadFile(exportUrl, fname, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        showNotificationToast("✓ Đang lưu & mở chia sẻ tệp trên điện thoại...", false);
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+        return;
+      }
       try {
         const res = await fetch(exportUrl);
         if (!res.ok) {
@@ -2572,6 +2584,18 @@ Câu 2: 3,14" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.
 
       const qs = activeExamId ? `?exam_id=${encodeURIComponent(activeExamId)}` : "";
       const exportUrl = `/api/export-pdf${qs}`;
+      if (window.AndroidBridge && typeof window.AndroidBridge.downloadFile === "function") {
+        const info = sessionData.exam_info || {};
+        const subName = (info.subject || "MON").replace(/[^a-zA-Z0-9]/g, "_");
+        const fname = `TAP_BAI_CHAM_${subName}_${Date.now()}.pdf`;
+        window.AndroidBridge.downloadFile(exportUrl, fname, "application/pdf");
+        showNotificationToast("✓ Đang lưu & mở chia sẻ tệp trên điện thoại...", false);
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+        return;
+      }
       try {
         const res = await fetch(exportUrl);
         if (!res.ok) {

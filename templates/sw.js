@@ -1,7 +1,8 @@
-// Service Worker cho OMR Mobile PWA (v15 - Offline Queue & Multi-Session)
-const CACHE_NAME = 'omr-pwa-v15';
+// Service Worker cho OMR Mobile PWA (v16 - Offline Static Assets)
+const CACHE_NAME = 'omr-pwa-v16';
 const ASSETS_TO_CACHE = [
   '/scanner',
+  '/static/tailwind.min.css',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png'
