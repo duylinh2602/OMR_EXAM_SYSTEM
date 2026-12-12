@@ -42,16 +42,16 @@ android {
 
 chaquopy {
     defaultConfig {
-        version = "3.11"
+        version = "3.10"
         pip {
             install("pydantic==1.10.18")
             install("fastapi==0.99.1")
             install("uvicorn==0.24.0")
             install("python-multipart==0.0.9")
-            install("opencv-python-headless")
-            install("numpy")
-            install("openpyxl")
-            install("Pillow")
+            install("opencv-python-headless==4.5.1.48")
+            install("numpy==1.26.2")
+            install("openpyxl==3.1.5")
+            install("pillow==11.0.0")
         }
     }
 }
